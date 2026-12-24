@@ -2,6 +2,31 @@
 
 Esta rama (`feat/spanish-support`) adapta `mac/` para hablar **español (`es-CL` / `es-ES`, con fallback `es`) como idioma de primera clase**, manteniendo **inglés** bilingüe y la compatibilidad con botones y menús de macOS que sigan en inglés.
 
+## 0. Instalador CLI todo en uno (`install.sh`)
+
+Un solo comando desde la terminal instala todo sin doble clic, sin `sudo` y sin preguntas bloqueantes:
+
+```bash
+cd ~/dev/TerpPilot/mac
+./install.sh                      # tests (380) + build release + firma + instalación atómica en /Applications + voz on-device + locale es-CL
+./install.sh --dmg                # además genera el DMG de cliente en mac/build/TerpPilot-es.dmg
+./install.sh --locale es-ES --launch   # prefiere es-ES (si no había ajustes previos) y abre la app al terminar
+```
+
+Opciones útiles (`./install.sh --help` para la lista completa):
+- `--locale es-CL|es-ES|en-US`: idioma inicial. **Solo** escribe `~/Library/Application Support/TerpPilot/settings.json` si aún no existe (nunca pisa ajustes previos). Por defecto la app ya trae `es-CL` aunque no se pase `--locale`.
+- `--prefix DIR`: carpeta destino distinta de `/Applications` (por defecto usa `/Applications` si es escribible sin `sudo`, o `~/Applications`).
+- `--skip-tests` / `--skip-speech`: saltar tests o pre-descarga de voz.
+- `--speech-timeout N`: máximo en segundos para descargar el modelo de voz (por defecto 240; si se excede avisa y no bloquea la instalación).
+- `--repo URL --branch feat/spanish-support --dir ~/dev/TerpPilot`: clona o actualiza el código desde un remoto antes de compilar e instalar.
+- `--launch`: abre la app al terminar (por defecto no la abre, para no tocar UI ni micrófono desde automatización).
+- `--uninstall [--prefix DIR]`: quita solo `TerpPilot.app` si su bundle id es `com.onlyterp.TerpPilot` y conserva tus datos (con `--purge-data` también borra sus datos).
+- `--dmg [RUTA]`: empaqueta `TerpPilot.app` + enlace a `Applications` + `LEEME-Instalar.txt` en español y verifica el DMG con `hdiutil verify`.
+
+Qué hace con el toolchain: si encuentra Xcode con macros de SwiftUI corre `swift test` y `./build.sh` nativos. Si el Mac solo tiene **Command Line Tools** (como este), corre los tests de `TerpCore` con `libTestingMacros.dylib` y compila release llamando a `build.sh` byte-idéntico sobre una copia temporal donde solo `@State` pasa por un wrapper de `SwiftUI.State`. `Package.swift` y `build.sh` del repo nunca se modifican.
+
+Seguridad: el instalador **no** concede permisos de Accesibilidad/Micrófono por el usuario (eso lo guía el primer arranque de la app), no desactiva Gatekeeper, no pide claves de API y la pre-descarga de voz **no** abre el micrófono.
+
 ## 1. Dónde se configura el idioma
 
 - **Ajustes (`Settings`) → Idioma**: `Español (Chile) (es-CL)` (por defecto), `Español (España) (es-ES)` o `English (US) (en-US)`.
