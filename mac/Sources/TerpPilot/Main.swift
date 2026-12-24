@@ -6,6 +6,10 @@ import TerpCore
         case home, history, routines, memory, settings
         var id: String { rawValue }
         var icon: String { switch self { case .home: "waveform"; case .history: "clock"; case .routines: "repeat"; case .memory: "bookmark"; case .settings: "gearshape" } }
+        func title(_ locale: String) -> String {
+            let s = Strings(locale: locale)
+            switch self { case .home: return s.home; case .history: return s.history; case .routines: return s.routines; case .memory: return s.memory; case .settings: return s.settings }
+        }
     }
     var at = Place.home
 }
@@ -41,12 +45,12 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 9) { Mark(mood: terp.open ? terp.mood : .on, levels: terp.open ? terp.levels : nil, size: 22); Text("TerpPilot").font(.wide(14)) }.padding(.leading, 9).padding(.bottom, 20).padding(.top, 50)
             ForEach(Array(Nav.Place.allCases.enumerated()), id: \.element) { i, p in
-                SideButton(place: p, on: nav.at == p) { nav.at = p }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                SideButton(place: p, title: p.title(terp.prefs.locale), on: nav.at == p) { nav.at = p }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
             }
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
                 Key(text: terp.shortcut)
-                Text("Tap to talk, or hold it while you speak.").font(.system(size: 12)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Text(Strings(locale: terp.prefs.locale).tapToTalkHint).font(.system(size: 12)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 10).padding(.bottom, 18)
         }
         .padding(.horizontal, 12).frame(width: 192).background(Look.solid)
@@ -54,13 +58,13 @@ struct MainView: View {
 }
 
 private struct SideButton: View {
-    var place: Nav.Place, on: Bool, go: () -> Void
+    var place: Nav.Place, title: String, on: Bool, go: () -> Void
     @State private var over = false
     var body: some View {
         Button(action: go) {
             HStack(spacing: 10) {
                 Image(systemName: place.icon).font(.system(size: 13, weight: .medium)).frame(width: 18).foregroundStyle(on ? Look.lime : Look.dim)
-                Text(place.rawValue.capital).font(.system(size: 14, weight: on ? .semibold : .regular)).foregroundStyle(on ? Look.ink : Look.ink.opacity(0.78))
+                Text(title).font(.system(size: 14, weight: on ? .semibold : .regular)).foregroundStyle(on ? Look.ink : Look.ink.opacity(0.78))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 9).frame(height: 34).background(on ? Look.soft : over ? Look.softer : .clear, in: .rect(cornerRadius: 10)).contentShape(.rect)
@@ -76,15 +80,17 @@ struct Home: View {
     @State private var text = ""
     @FocusState private var writing: Bool
 
-    private var head: String { terp.line.isEmpty ? (terp.muted ? "Muted" : terp.open ? "Listening" : "What should I do?") : terp.line }
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
+    private var head: String { terp.line.isEmpty ? (terp.muted ? s.muted : terp.open ? s.listening : s.whatShouldIDo) : terp.line }
     private var under: String {
+        if terp.phase == .listening, let w = terp.speechWarning, !w.isEmpty { return w }
         if !terp.sub.isEmpty { return terp.sub }
-        if terp.phase == .holding { return terp.open ? "Say yes or no" : "Nothing happens until you answer" }
-        if terp.phase == .working { return "Working" }
+        if terp.phase == .holding { return terp.open ? s.sayYesOrNo : s.nothingUntilAnswer }
+        if terp.phase == .working { return s.working }
         if !terp.took.isEmpty { return terp.took }
-        if terp.yours { return "Go on, or pause and I start" }
-        if terp.muted { return "Terp hears nothing until you unmute it" }
-        return terp.open ? "Say it in your own words" : "Press \(terp.shortcut) in any app and talk, or type it here"
+        if terp.yours { return s.goOnOrPause }
+        if terp.muted { return s.terpHearsNothing }
+        return terp.open ? s.sayInYourWords : s.pressShortcutHint(terp.shortcut)
     }
 
     var body: some View {
@@ -96,7 +102,7 @@ struct Home: View {
                     .contentTransition(.opacity).animation(.easeOut(duration: 0.15), value: head)
                 HStack(spacing: 10) {
                     Text(under).font(.system(size: 15)).foregroundStyle(Look.dim).lineLimit(1)
-                    if terp.undoable && !terp.busy { Button("Undo") { terp.undo() }.buttonStyle(Pill(tall: 26)) }
+                    if terp.undoable && !terp.busy { Button(s.undo) { terp.undo() }.buttonStyle(Pill(tall: 26)) }
                 }.frame(height: 26)
             }
             .frame(maxWidth: 600, minHeight: 96, alignment: .bottom).padding(.horizontal, 30)
@@ -113,14 +119,14 @@ struct Home: View {
 
     private var entry: some View {
         HStack(spacing: 8) {
-            TextField("Tell Terp what to do", text: $text).textFieldStyle(.plain).font(.system(size: 16)).focused($writing).onSubmit(send).padding(.leading, 20)
-            if terp.phase == .working || terp.speaking { Button("Stop") { terp.stop() }.buttonStyle(Pill(tall: 40)) }
-            else if !text.trimmingCharacters(in: .whitespaces).isEmpty { Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Look.onLime).frame(width: 40, height: 40).background(Look.lime, in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send") }
+            TextField(s.tellTerpPlaceholder, text: $text).textFieldStyle(.plain).font(.system(size: 16)).focused($writing).onSubmit(send).padding(.leading, 20)
+            if terp.phase == .working || terp.speaking { Button(s.stop) { terp.stop() }.buttonStyle(Pill(tall: 40)) }
+            else if !text.trimmingCharacters(in: .whitespaces).isEmpty { Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Look.onLime).frame(width: 40, height: 40).background(Look.lime, in: .circle) }.buttonStyle(.plain).accessibilityLabel(s.send) }
             else {
                 Button { terp.toggle() } label: {
                     Image(systemName: terp.open ? "stop.fill" : "mic.fill").font(.system(size: terp.open ? 13 : 16, weight: .semibold)).foregroundStyle(terp.open ? Look.ink : Look.onLime)
                         .frame(width: 40, height: 40).background(terp.open ? AnyShapeStyle(.white.opacity(0.14)) : AnyShapeStyle(Look.lime), in: .circle).contentTransition(.symbolEffect(.replace))
-                }.buttonStyle(.plain).help(terp.open ? "Stop listening" : "Talk").accessibilityLabel(terp.open ? "Stop listening" : "Talk")
+                }.buttonStyle(.plain).help(terp.open ? s.stopListening : s.talk).accessibilityLabel(terp.open ? s.stopListening : s.talk)
             }
         }
         .padding(7).background(Look.softer, in: .capsule).overlay(Capsule().strokeBorder(writing ? .white.opacity(0.24) : Look.hair)).animation(.easeOut(duration: 0.12), value: writing)
@@ -134,8 +140,8 @@ private struct HoldCard: View {
         VStack(alignment: .leading, spacing: 14) {
             Asked(text: terp.question, tall: 190)
             HStack(spacing: 8) {
-                Button { terp.click(false) } label: { Text("No, leave it") }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
-                Button { terp.click(true) } label: { Text("Yes, do it") }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
+                Button { terp.click(false) } label: { Text(Strings(locale: terp.prefs.locale).noLeaveIt) }.buttonStyle(Pill(tall: 42, wide: true)).keyboardShortcut(.cancelAction)
+                Button { terp.click(true) } label: { Text(Strings(locale: terp.prefs.locale).yesDoIt) }.buttonStyle(Pill(kind: .amber, tall: 42, wide: true))
             }
         }
         .padding(16).background(Look.softer, in: .rect(cornerRadius: 22)).overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Look.amber, lineWidth: 1.5))
@@ -145,10 +151,14 @@ private struct HoldCard: View {
 /// Things to say, for the first days.
 private struct Tries: View {
     var terp: Assistant
-    private let all = ["Open Calculator", "Search YouTube for lofi", "Turn the volume to 30", "Safari left, Notes right", "Show numbers", "Tell me when this is done"]
+    private var all: [String] {
+        Strings(locale: terp.prefs.locale).isSpanish
+            ? ["Abre Calculator", "Busca lofi en YouTube", "Pon el volumen a 30", "Safari a la izquierda, Notes a la derecha", "Muestra números", "Pon un temporizador de diez minutos"]
+            : ["Open Calculator", "Search YouTube for lofi", "Turn the volume to 30", "Safari left, Notes right", "Show numbers", "Tell me when this is done"]
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Try saying").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.dim).padding(.leading, 20)
+            Text(Strings(locale: terp.prefs.locale).isSpanish ? "Prueba a decir" : "Try saying").font(.system(size: 13, weight: .medium)).foregroundStyle(Look.dim).padding(.leading, 20)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 0) { ForEach(all, id: \.self) { t in TryRow(text: t) { terp.request(t) } } }.padding(.horizontal, 8)
         }
     }
@@ -211,19 +221,20 @@ struct HistoryPage: View {
     @State private var find = ""
     @State private var open: Set<UUID> = []
     @State private var sure = false
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     private var days: [(String, [Record])] {
         let w = find.trimmingCharacters(in: .whitespaces).lowercased(), c = Calendar.current
         var out: [(String, [Record])] = []
         for r in terp.history where w.isEmpty || (r.goal + " " + r.say).lowercased().contains(w) {
-            let d = c.isDateInToday(r.at) ? "Today" : c.isDateInYesterday(r.at) ? "Yesterday" : c.isDate(r.at, equalTo: Date(), toGranularity: .year) ? r.at.formatted(.dateTime.weekday(.wide).day().month(.wide)) : r.at.formatted(.dateTime.day().month(.wide).year())
+            let d = c.isDateInToday(r.at) ? (s.isSpanish ? "Hoy" : "Today") : c.isDateInYesterday(r.at) ? (s.isSpanish ? "Ayer" : "Yesterday") : c.isDate(r.at, equalTo: Date(), toGranularity: .year) ? r.at.formatted(.dateTime.weekday(.wide).day().month(.wide)) : r.at.formatted(.dateTime.day().month(.wide).year())
             if out.last?.0 == d { out[out.count - 1].1.append(r) } else { out.append((d, [r])) }
         }
         return out
     }
     var body: some View {
-        Page(title: "History") {
+        Page(title: s.history) {
             if !terp.history.isEmpty {
-                HStack(spacing: 7) { Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Look.dim); TextField("Search", text: $find).textFieldStyle(.plain).font(.system(size: 14)) }
+                HStack(spacing: 7) { Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Look.dim); TextField(s.isSpanish ? "Buscar" : "Search", text: $find).textFieldStyle(.plain).font(.system(size: 14)) }
                     .padding(.horizontal, 12).frame(width: 190, height: 32).background(Look.softer, in: .capsule).overlay(Capsule().strokeBorder(Look.hair))
             }
         } content: {
@@ -276,8 +287,9 @@ private struct HistoryRow: View {
 struct RoutinesPage: View {
     var terp: Assistant
     @State private var editing: Routine?
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     var body: some View {
-        Page(title: "Routines") { Button("New routine") { editing = Routine(name: "", goals: [""]) }.buttonStyle(Pill(kind: terp.routines.isEmpty ? .main : .quiet)) } content: {
+        Page(title: s.routines) { Button(s.isSpanish ? "Nueva rutina" : "New routine") { editing = Routine(name: "", goals: [""]) }.buttonStyle(Pill(kind: terp.routines.isEmpty ? .main : .quiet)) } content: {
             if terp.routines.isEmpty { Empty(title: "One phrase, several things", hint: "Say “when I say stream mode, open OBS, mute the sound and turn on dark mode”. From then on, “stream mode” does all of it. Or make one here.") }
             else {
                 Block {
@@ -352,8 +364,9 @@ struct Box: View {
 
 struct MemoryPage: View {
     var terp: Assistant
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     var body: some View {
-        Page(title: "Memory") {
+        Page(title: s.memory) {
             if terp.notes.isEmpty { Empty(title: "Nothing remembered yet", hint: "Say “remember that my mom's birthday is on the 4th of May”. Terp uses these notes for every request, and you can remove any of them here.") }
             else {
                 Block { ForEach(terp.notes, id: \.self) { n in HStack(spacing: 12) { Text(n).font(.system(size: 15)).lineSpacing(3).textSelection(.enabled); Spacer(minLength: 10); Button("Forget") { terp.forget(n) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("Forget: \(n)") } } }

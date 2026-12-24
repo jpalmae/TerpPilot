@@ -8,9 +8,19 @@ import TerpCore
 enum BrainKind: String, Codable, CaseIterable, Identifiable {
     case apple, chatgpt, claude, antigravity, anthropic, server
     var id: String { rawValue }
-    var title: String { switch self { case .apple: "On this Mac"; case .chatgpt: "ChatGPT"; case .claude: "Claude Code"; case .antigravity: "Gemini, through Antigravity"; case .anthropic: "Claude API key"; case .server: "Your own local model" } }
+    var title: String { switch self { case .apple: Strings.current.isSpanish ? "En este Mac" : "On this Mac"; case .chatgpt: "ChatGPT"; case .claude: "Claude Code"; case .antigravity: Strings.current.isSpanish ? "Gemini, mediante Antigravity" : "Gemini, through Antigravity"; case .anthropic: Strings.current.isSpanish ? "Clave de API de Claude" : "Claude API key"; case .server: Strings.current.isSpanish ? "Tu modelo local" : "Your own local model" } }
     var about: String {
-        switch self {
+        if Strings.current.isSpanish {
+            switch self {
+            case .apple: return "Apple Intelligence. Gratis y nada sale de tu Mac. Ideal para tareas cortas en una ventana."
+            case .chatgpt: return "Tu plan de ChatGPT mediante Codex. Mejor para tareas largas. Lo que pides, el texto de esa ventana, títulos de otras ventanas y tus notas van a OpenAI."
+            case .claude: return "Claude Code con tu sesión iniciada. Mejor para tareas largas. Lo que pides, el texto de esa ventana, títulos de otras ventanas y tus notas van a Anthropic."
+            case .antigravity: return "Tu plan de Google mediante Antigravity. Mejor para tareas largas. Lo que pides, el texto de esa ventana, títulos de otras ventanas y tus notas van a Google. Terp borra sus conversaciones del historial de Antigravity tras cada tarea."
+            case .anthropic: return "Se factura por uso. Lo que pides, el texto de esa ventana, títulos de otras ventanas y tus notas van a Anthropic."
+            case .server: return "Ollama, LM Studio, vLLM y similares, en este Mac o en tu red. Funciona cualquier servicio con protocolo OpenAI. Lo que pides, el texto de esa ventana, títulos y tus notas van a la dirección que ingreses."
+            }
+        }
+        return switch self {
         case .apple: "Apple Intelligence. Free, and nothing leaves your Mac. Best for short jobs in one window."
         case .chatgpt: "Your ChatGPT plan, through Codex. Best for longer jobs. What you ask, that window's text, other windows' titles and your notes go to OpenAI."
         case .claude: "Claude Code, as you signed it in. Best for longer jobs. What you ask, that window's text, other windows' titles and your notes go to Anthropic."
@@ -21,12 +31,13 @@ enum BrainKind: String, Codable, CaseIterable, Identifiable {
     }
     /// Why it cannot be chosen right now, or nothing.
     var missing: String? {
+        let sp = Strings.current.isSpanish
         switch self {
-        case .apple: AppleBrain.trouble
-        case .chatgpt: CodexBrain.installed ? nil : "Needs the Codex app from OpenAI, signed in."
-        case .claude: ClaudeBrain.installed ? nil : "Not found on this Mac. Install Claude Code or the Claude app from claude.com/download."
-        case .antigravity: AntigravityBrain.installed ? nil : "Needs agy, the command line program of Google's Antigravity, from antigravity.google."
-        default: nil
+        case .apple: return AppleBrain.trouble
+        case .chatgpt: return CodexBrain.installed ? nil : (sp ? "Necesita la app Codex de OpenAI con sesión iniciada." : "Needs the Codex app from OpenAI, signed in.")
+        case .claude: return ClaudeBrain.installed ? nil : (sp ? "No se encontró en este Mac. Instala Claude Code o la app Claude desde claude.com/download." : "Not found on this Mac. Install Claude Code or the Claude app from claude.com/download.")
+        case .antigravity: return AntigravityBrain.installed ? nil : (sp ? "Necesita agy, la herramienta de línea de comandos de Google Antigravity, desde antigravity.google." : "Needs agy, the command line program of Google's Antigravity, from antigravity.google.")
+        default: return nil
         }
     }
     /// Brains whose sign-in Terp can start.
@@ -43,6 +54,7 @@ struct Preferences: Codable, Equatable {
     var bar = false                     // stays on screen while Terp is asleep
     var spot: Spot?                     // where the user dragged it
     var pointer = true, recorded = true, pictures = false
+    var locale = Strings.defaultLocale           // es-CL por defecto; configurable entre es-CL, es-ES, en-US
 
     init() {}
     /// Settings from an older version may lack what is new. Those keep their defaults.
@@ -52,6 +64,7 @@ struct Preferences: Codable, Equatable {
         func get<T: Decodable>(_ k: CodingKeys, _ v: inout T) { if let x = try? c.decode(T.self, forKey: k) { v = x } }
         get(.ready, &ready); get(.brain, &brain); get(.chatgptModel, &chatgptModel); get(.claudeModel, &claudeModel); get(.thinkerModel, &thinkerModel); get(.geminiModel, &geminiModel); get(.geminiThinker, &geminiThinker); get(.serverAddress, &serverAddress); get(.serverModel, &serverModel); get(.serverSees, &serverSees); get(.serverThinks, &serverThinks)
         get(.speaks, &speaks); get(.voice, &voice); get(.shortcut, &shortcut); get(.bar, &bar); get(.spot, &spot); get(.pointer, &pointer); get(.recorded, &recorded); get(.pictures, &pictures)
+        get(.locale, &locale); locale = Strings.normalizeLocale(locale)
     }
 }
 
@@ -108,18 +121,35 @@ final class Shortcut {
     private var queued: [ObjectIdentifier] = [], last = Date.distantPast
     override init() { super.init(); mouth.delegate = self }
 
-    static var all: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.identifier.contains("eloquence") }
-            .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
+    static func all(for locale: String = Strings.localeIdentifier) -> [AVSpeechSynthesisVoice] {
+        let loc = Strings.normalizeLocale(locale), prefix = TerpLanguage.of(loc) == .spanish ? "es" : "en"
+        func isMatch(_ v: AVSpeechSynthesisVoice) -> Bool {
+            v.language.lowercased().replacingOccurrences(of: "_", with: "-").hasPrefix(prefix) && v.language.hasPrefix(prefix)
+        }
+        func rank(_ v: AVSpeechSynthesisVoice) -> (Int, Int) {
+            let l = v.language.lowercased().replacingOccurrences(of: "_", with: "-")
+            return (l == loc.lowercased() ? 1 : 0, v.quality.rawValue)
+        }
+        return AVSpeechSynthesisVoice.speechVoices().filter { isMatch($0) && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.identifier.contains("eloquence") }
+            .sorted { rank($0) != rank($1) ? rank($0) > rank($1) : $0.name < $1.name }
     }
-    static func best(_ id: String) -> AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice(identifier: id) ?? all.first { $0.quality != .default } ?? AVSpeechSynthesisVoice(language: "en-US")
+    static var all: [AVSpeechSynthesisVoice] { all(for: Strings.localeIdentifier) }
+
+    static func best(_ id: String, locale: String = Strings.localeIdentifier) -> AVSpeechSynthesisVoice? {
+        let loc = Strings.normalizeLocale(locale), prefix = TerpLanguage.of(loc) == .spanish ? "es" : "en"
+        if !id.isEmpty, let chosen = AVSpeechSynthesisVoice(identifier: id), chosen.language.hasPrefix(prefix) { return chosen }
+        let list = all(for: loc)
+        // Primero la variante exacta (p. ej. es-CL) de calidad superior a la básica, luego la mejor en español.
+        if let exact = list.first(where: { $0.language.lowercased().replacingOccurrences(of: "_", with: "-") == loc.lowercased() && $0.quality != .default }) { return exact }
+        if let good = list.first(where: { $0.quality != .default }) ?? list.first { return good }
+        return AVSpeechSynthesisVoice(language: loc) ?? AVSpeechSynthesisVoice(language: prefix == "es" ? "es-ES" : "en-US") ?? AVSpeechSynthesisVoice(language: prefix)
     }
     private static let marks = Rule(#"[*_`#]+"#), links = Rule(#"https?://\S+"#)
     /// Several in a row are spoken one after the other.
-    func say(_ text: String, voice: String) {
-        let u = AVSpeechUtterance(string: Self.marks.replace(Self.links.replace(text, "a link"), ""))
-        u.voice = Self.best(voice); u.rate = 0.52; u.postUtteranceDelay = 0
+    func say(_ text: String, voice: String, locale: String? = nil) {
+        let loc = Strings.normalizeLocale(locale ?? Strings.localeIdentifier), linkWord = TerpLanguage.of(loc) == .spanish ? "un enlace" : "a link"
+        let u = AVSpeechUtterance(string: Self.marks.replace(Self.links.replace(text, linkWord), ""))
+        u.voice = Self.best(voice, locale: loc) ?? AVSpeechSynthesisVoice(language: TerpLanguage.of(loc) == .spanish ? "es" : "en-US"); u.rate = 0.52; u.postUtteranceDelay = 0
         guard !u.speechString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let id = ObjectIdentifier(u), long = 12 + Double(u.speechString.count) * 0.13
         said[id] = u; queued.append(id)

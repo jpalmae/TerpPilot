@@ -84,24 +84,25 @@ struct TerpPilotApp: App {
 
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
+        let s = Strings(locale: terp.prefs.locale)
         func add(_ t: String, _ a: Selector, _ k: String = "") { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = self }
-        add(terp.open ? "Stop Listening" : "Talk (\(terp.shortcut))", #selector(talk)); add("Type…", #selector(type))
-        if terp.open { add(terp.muted ? "Unmute" : "Mute", #selector(mute)) }
+        add(terp.open ? (s.isSpanish ? "Dejar de escuchar" : "Stop Listening") : "\(s.talk) (\(terp.shortcut))", #selector(talk)); add(s.isSpanish ? "Escribir…" : "Type…", #selector(type))
+        if terp.open { add(terp.muted ? s.unmute : s.muteMic, #selector(mute)) }
         if terp.phase == .holding {             // the way to answer with the keyboard alone
             asked = terp.askedAt; m.addItem(.separator())
             var lines = [""]
             for w in terp.question.flat.split(separator: " ") { if lines.last!.count + w.count > 58 { lines.append("") }; lines[lines.count - 1] += (lines.last!.isEmpty ? "" : " ") + w }
             lines.prefix(12).forEach { m.addItem(withTitle: $0.cut(90), action: nil, keyEquivalent: "") }
-            add("No, Leave It", #selector(no))
+            add(s.noLeaveIt, #selector(no))
             // Nobody should agree to something that is not shown.
-            if lines.count > 12 || lines.contains(where: { $0.count > 90 }) { add("Read All of It and Answer…", #selector(home)) } else { add("Yes, Do It", #selector(yes)) }
+            if lines.count > 12 || lines.contains(where: { $0.count > 90 }) { add(s.isSpanish ? "Leer todo y responder…" : "Read All of It and Answer…", #selector(home)) } else { add(s.yesDoIt, #selector(yes)) }
             m.addItem(.separator())
         }
-        if terp.busy || terp.speaking { add("Stop What Terp Is Doing", #selector(stop)) }
+        if terp.busy || terp.speaking { add(s.isSpanish ? "Detener lo que Terp está haciendo" : "Stop What Terp Is Doing", #selector(stop)) }
         m.addItem(.separator())
-        add("Open TerpPilot", #selector(home)); add("Settings…", #selector(settings))
+        add(s.openTerpPilot, #selector(home)); add("\(s.settings)…", #selector(settings))
         m.addItem(.separator())
-        m.addItem(withTitle: "Quit TerpPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.addItem(withTitle: s.isSpanish ? "Salir de TerpPilot" : "Quit TerpPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
     @objc private func talk() { terp.toggle() }
     @objc private func mute() { terp.mute() }

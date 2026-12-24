@@ -7,16 +7,17 @@ extension Reflexes {
     // MARK: numbers
 
     private static let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
-    private static let chosen = Rule(#"^(?:(?:click|press|tap|hit|open|choose|take|select|pick|do|use|it's|it is|that's|i mean|i want) )*(?:on )?(?:the )?(?:number |option )?"#)
+    private static let ordinalsEs: [String: Int] = ["primero": 1, "primera": 1, "segundo": 2, "segunda": 2, "tercero": 3, "tercera": 3, "cuarto": 4, "cuarta": 4, "quinto": 5, "quinta": 5, "sexto": 6, "sexta": 6, "septimo": 7, "septima": 7, "octavo": 8, "octava": 8, "noveno": 9, "novena": 9, "decimo": 10, "decima": 10]
+    private static let chosen = Rule(#"^(?:(?:click|press|tap|hit|open|choose|take|select|pick|do|use|it's|it is|that's|i mean|i want|clic|haz clic|presiona|pulsa|abre|elige|escoge|selecciona|la opcion|el numero) )*(?:on |en )?(?:the |el |la )?(?:number |option |numero |opcion )?"#)
     private static let alike2 = ["to": 2, "too": 2, "for": 4, "won": 1, "ate": 8]
     /// "Three", "number three", "the last one": which of so many, counted from 0. Only asked while numbers are on the screen.
     /// `sure`: not a word that only sounds like a number.
     public static func pick(_ text: String, of n: Int, sure: Bool = false) -> Int? {
         guard n > 0, !Words.against.contains(Words.clean(text).first ?? "") else { return nil }
-        func which(_ t: String) -> Int? { ordinals.firstIndex(of: t).map { $0 + 1 } ?? (["last", "bottom", "lowest"].contains(t) ? n : ["top", "upper"].contains(t) ? 1 : ["half", "halfway", "max", "full"].contains(t) ? nil : number(t)) }
+        func which(_ t: String) -> Int? { ordinalsEs[t] ?? ordinals.firstIndex(of: t).map { $0 + 1 } ?? (["last", "bottom", "lowest", "ultimo", "ultima"].contains(t) ? n : ["top", "upper", "inicio"].contains(t) ? 1 : ["half", "halfway", "max", "full", "mitad", "maximo"].contains(t) ? nil : number(t)) }
         let bare = plain(text).isEmpty ? Words.clean(text).count == 1 ? Words.joined(text) : "" : plain(text), t = chosen.replace(bare, "")
         if !sure, let i = alike2[Rule(#"^(?:number|option) "#).replace(bare, "")], i <= n { return i - 1 }           // "to" alone, not "I want to"
-        let i = which(t) ?? which(Rule(#" (?:one|please|there)$"#).replace(t, ""))          // "the second one", but "twenty one"
+        let i = which(t) ?? which(Rule(#" (?:one|please|there|por favor)$"#).replace(t, ""))          // "the second one", but "twenty one"
         return i.flatMap { (1...n).contains($0) ? $0 - 1 : nil }
     }
     /// The beginning of an answer to that question, which may still go on: "click number …", "twenty …".
@@ -24,7 +25,7 @@ extension Reflexes {
         let t = chosen.replace(plain(text) + " ", "").trimmingCharacters(in: .whitespaces)
         return t.isEmpty || ["number", "option"].contains(t) || pick(text, of: 100) != nil
     }
-    static let numbering = Rule(#"(?:show|give|put)(?: me)?(?: the)? (?:numbers|hints|labels)(?: (?:on|for|over) (?:everything|the screen|the buttons|it))?|number (?:everything|the buttons)|what can i (?:click|press)"#)
+    static let numbering = Rule(#"(?:show|give|put)(?: me)?(?: the)? (?:numbers|hints|labels)(?: (?:on|for|over) (?:everything|the screen|the buttons|it))?|number (?:everything|the buttons)|what can i (?:click|press)|(?:muestra|mostrar|pon|poner|ensename)(?:me)?(?: los| las| me los| me las)? (?:numeros|etiquetas|marcas|indicaciones)|numerar (?:todo|la pantalla|los botones)|que puedo (?:pulsar|presionar|tocar)"#)
 
     /// The way one reads: rows from the top, each from the left.
     static func inOrder(_ rows: [Row]) -> [Row] {
@@ -40,24 +41,36 @@ extension Reflexes {
     private static let until = Rule(#"(?:please )?(?:scroll|go|keep (?:going|scrolling)|page)(?: (down|up))?(?: the page)? (?:until|till|to where) (?:you|we|i) (?:see|find|get to|reach|hit|come to) (?:the |a |an |my |something about |anything about )?(.+)"#)
     private static let onPage = Rule(#"(?:find|look for|search for|scroll to|jump to|where does it say) (?:the (?:word|words|part|section|bit) (?:about |on |with )?|where it says |the |a |an |any )?(.+?)(?: (?:on|in) (?:this|the) (?:page|window|document|file|text|list|article))"#)
     private static let to = Rule(#"scroll (?:down |up )?to (?:the (?:part|section|bit) (?:about |on |with )?|where it says |the )?(.+)"#)
-    static let onward = Rule(#"(?:the )?next (?:one|match|hit|place|result)|find (?:the )?next(?: one)?|again|keep looking|not (?:that|this)(?: one)?"#)
+    private static let untilEs = Rule(#"(?:baja|bajar|desplaza(?:te)?|sigue|ve)(?: (?:hacia )?(abajo|arriba))?(?: (?:por |en )?la pagina)? (?:hasta|cuando) (?:veas|encuentres|llegues a|aparezca|aparezcan) (?:el |la |los |las |un |una )?(.+)"#)
+    private static let onPageEs = Rule(#"(?:busca|buscar|encuentra|localiza) (.+?) (?:en|sobre) (?:esta|la) (?:pagina|ventana|texto|documento|lista|articulo)"#)
+    private static let toEs = Rule(#"(?:desplaza(?:te)?|baja|sube) (?:hacia )?(abajo |arriba )?hasta (?:la parte de |donde dice |la seccion |la seccion sobre )?(.+)"#)
+    private static let ideaEs = Rule(#"^(?:errores?|faltas?|problemas?|fallos?|todo|todos|todas|como|que|quien|por que|donde|cuando|cual)\b"#)
+    static let onward = Rule(#"(?:the )?next (?:one|match|hit|place|result)|find (?:the )?next(?: one)?|again|keep looking|not (?:that|this)(?: one)?|(?:el |la )?siguiente(?: (?:resultado|coincidencia|opcion|uno|elemento))?|busca el siguiente|sigue buscando"#)
     /// The words to look for, and whether upwards.
     static func seek(_ text: String) -> (String, Bool)? {
         let said = Words.joined(text), bare = plain(text), asked = civil(text)
         if let m = until.full(bare) ?? until.full(said), let w = m[2], !atEdge.has(w) { return (w, m[1] == "up") }
         if let w = (onPage.full(said) ?? onPage.full(asked) ?? onPage.full(bare))?[1], !atEdge.has(w), !idea.has(w) { return (w, false) }
         if let w = to.full(bare)?[1], !atEdge.has(w), !idea.has(w) { return (w, bare.contains("scroll up")) }
+        if let m = untilEs.full(bare), let w = m[2], !atEdge.has(w), edgeEs.full(w) == nil, !ideaEs.has(Words.joined(w)) { return (w, m[1] == "arriba") }
+        if let w = onPageEs.full(bare)?[1], !atEdge.has(w), !ideaEs.has(Words.joined(w)) { return (w, false) }
+        if let m = toEs.full(bare), let w = m[2], !atEdge.has(w), edgeEs.full(w) == nil, !ideaEs.has(Words.joined(w)) { return (w, m[1]?.hasPrefix("arriba") == true) }
         return nil
     }
     /// "Find the typos in this text": about what is open here, but nothing to look for word by word. And nothing for a web search.
     static func ponders(_ text: String) -> Bool { (onPage.full(Words.joined(text)) ?? onPage.full(civil(text)))?[1].map(idea.has) ?? false }
     // The end of the page, and not a heading such as "Start here".
     private static let edge = Rule(#"^(?:very )?(?:top|bottom|end|start|beginning)(?: of (?:(?:the|this|that|my) )?(?:page|document|file|window|text|list|article|screen|site|website))?$"#)
+    private static let edgeEs = Rule(#"^(?:inicio|principio|arriba|tope|final|abajo|fondo)(?: de (?:la|esta) pagina)?$"#)
     private static let atEdge = Rule(#"^(?:very )?(?:top|bottom|end|start|beginning)(?: of\b.*)?$|^(?:very )?(?:top|bottom) (?:and|then)\b"#)
     // These are not written there. Somebody has to read the text and think.
     private static let idea = Rule(#"^(?:typos?|mistakes?|errors|bugs|problems|issues|all|every\w*|some\w*|any\w*|how|what|who|why|when|which|whether|if|most|least|best|worst|(?:big|large|high|low|small|long|short|cheap|new|old|late)(?:g|r)?est|latest|(?:first|second|third|fourth|fifth|last|next|\d+(?:st|nd|rd|th)) (?:paragraph|section|part|heading|image|picture|chapter|row|table))\b"#)
     /// "Until you reach the end" needs no search.
-    static func toEdge(_ text: String) -> String? { (until.full(plain(text)) ?? until.full(Words.joined(text)))?[2].flatMap { edge.has($0) ? $0.contains("top") || $0.contains("start") || $0.contains("beginning") ? "top" : "bottom" : nil } }
+    static func toEdge(_ text: String) -> String? {
+        if let w = (until.full(plain(text)) ?? until.full(Words.joined(text)))?[2], edge.has(w) { return w.contains("top") || w.contains("start") || w.contains("beginning") ? "top" : "bottom" }
+        if let w = untilEs.full(plain(text))?[2], edgeEs.full(w) != nil { return Rule(#"^(?:inicio|principio|arriba|tope)\b"#).has(w) ? "top" : "bottom" }
+        return nil
+    }
     static func says(_ r: Row, _ want: String) -> Bool {
         let t = " " + Words.joined(r.label + " " + (r.kind == .field ? "" : r.value)) + " "
         if t.contains(" " + want) { return true }
@@ -72,12 +85,23 @@ extension Reflexes {
     private static let one = Rule("(?:put|move|place|snap|tile) (.+?) \(side)")
     private static let beside = Rule(#"(?:(?:put|show|place|tile|open|have) )?(.+?) (?:and|next to|beside) (.+?)(?: (?:side by side|next to each other|beside each other))"#)
     private static func thing(_ s: String) -> String { Rule(#"^(?:the|my) | (?:window|app)$"#).replace(s, "") }
+    private static let sideEs = #"(?:a )?(?:la )?(izquierda|derecha)(?: (?:parte|mitad))?(?: de (?:la|esta) pantalla)?"#
+    private static let twoEs = Rule("(?:(?:pon|poner|mueve|mover|coloca|colocar|deja) )?(.+?) " + sideEs + "(?:\\s*,\\s*(?:y\\s+)?|\\s+y\\s+|\\s+luego\\s+|\\s+)(?:(?:pon|poner|mueve|mover|coloca|deja) )?(.+?) " + sideEs)
+    private static let oneEs = Rule("(?:pon|mueve|coloca) (.+?) " + sideEs)
+    private static func thingEs(_ s: String) -> String {
+        if s.hasPrefix("esta ") || s == "la ventana" || s == "esta app" { return "it" }
+        let t = Rule(#"^(?:el|la|mi)\s+|\s+(?:ventana|app|aplicacion)$"#).replace(s, "").trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "it" : t
+    }
+    private static func wayEs(_ side: String) -> String { (side == "izquierda" ? "left" : "right") + " half" }
     private static func way(_ side: String, _ size: String?, other: String? = nil) -> String { "\(side) " + (size ?? (other == "third" ? "two thirds" : other == "two thirds" ? "third" : "half")) }
     static func arrange(_ said: String) -> [Spot]? {
         if let m = beside.full(said), let a = m[1], let b = m[2] { return [Spot(name: thing(a), way: "left half"), Spot(name: thing(b), way: "right half")] }
         if let m = two.full(said), let a = m[1], let x = m[2], let b = m[4], let y = m[5], x != y { return [Spot(name: thing(a), way: way(x, m[3], other: m[6])), Spot(name: thing(b), way: way(y, m[6], other: m[3]))] }
         // "Move it to the right" may be about a shape in a drawing.
         if let m = one.full(said), let a = m[1], let x = m[2], !itself.contains(a) && !a.hasPrefix("the ") || a.contains("window") || a.hasSuffix(" app") || Rule(#"\b(?:half|thirds?|side|screen)\b"#).has(said) { return [Spot(name: thing(a), way: way(x, m[3]))] }
+        if let m = twoEs.full(said), let a = m[1], let x = m[2], let b = m[3], let y = m[4], x != y { return [Spot(name: thingEs(a), way: wayEs(x)), Spot(name: thingEs(b), way: wayEs(y))] }
+        if let m = oneEs.full(said), let a = m[1], let x = m[2], !itself.contains(a) || a.contains("ventana") || thingEs(a) == "it" { return [Spot(name: thingEs(a), way: wayEs(x))] }
         return nil
     }
 
@@ -95,9 +119,10 @@ extension Reflexes {
 
     // MARK: where a command is
 
-    private static let how = Rule(#"(?:show me |tell me |explain )?how (?:do i|do you|to|can i|would i|could i|does one) (.+?)(?: (?:here|in here|in this app|with this))?|where (?:do|can) i (?:find )?(.+?)|where(?:'s| is) (?:the )?(.+?)(?: (?:command|menu|option|setting|menu item))"#)
-    private static let little: Set<String> = ["a", "an", "the", "this", "that", "it", "to", "my", "of", "in", "on", "for", "with", "me", "some", "do", "and", "is", "file", "window", "document", "find", "something", "thing", "turn", "make"]
-    static func asksHow(_ said: String) -> String? { how.full(said).flatMap { $0[1] ?? $0[2] ?? $0[3] } }
+    private static let how = Rule(#"(?:show me |tell me |explain )?how (?:do i|do you|to|can i|would i|could i|does one) (.+?)(?: (?:here|in here|in this app|with this))?|where (?:do|can) i (?:find )?(.+?)|where(?:'s| is) (?:the )?(.+?)(?: (?:command|menu|option|setting|menu item))|(?:como (?:hago (?:para )?|puedo )?|donde (?:esta |encuentro )?)(.+)"#)
+    private static let little: Set<String> = ["a", "an", "the", "this", "that", "it", "to", "my", "of", "in", "on", "for", "with", "me", "some", "do", "and", "is", "file", "window", "document", "find", "something", "thing", "turn", "make",
+                                              "el", "la", "los", "las", "un", "una", "esto", "este", "esta", "eso", "hago", "para", "puedo", "se", "hacer", "como", "donde", "archivo", "cosa", "algo"]
+    static func asksHow(_ said: String) -> String? { how.full(said).flatMap { $0[1] ?? $0[2] ?? $0[3] ?? $0[4] } }
     /// The one menu command these words are about. Every word that matters has to be in its path.
     static func command(_ want: String, _ all: [[String]]) -> [String]? {
         let tiny = little.subtracting(["file", "window", "document", "find"])

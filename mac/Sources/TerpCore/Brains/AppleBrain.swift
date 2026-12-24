@@ -15,16 +15,20 @@ public final class AppleBrain: Brain, @unchecked Sendable {
     public static var trouble: String? {
         switch SystemLanguageModel.default.availability {
         case .available: nil
-        case .unavailable(.deviceNotEligible): "This Mac cannot run Apple Intelligence."
-        case .unavailable(.appleIntelligenceNotEnabled): "Turn on Apple Intelligence in System Settings."
-        case .unavailable(.modelNotReady): "Apple Intelligence is still downloading."
-        case .unavailable: "Apple Intelligence is not available."
+        case .unavailable(.deviceNotEligible): Strings.isSpanish ? "Este Mac no puede ejecutar Apple Intelligence." : "This Mac cannot run Apple Intelligence."
+        case .unavailable(.appleIntelligenceNotEnabled): Strings.isSpanish ? "Activa Apple Intelligence en Ajustes del Sistema." : "Turn on Apple Intelligence in System Settings."
+        case .unavailable(.modelNotReady): Strings.isSpanish ? "Apple Intelligence se está descargando." : "Apple Intelligence is still downloading."
+        case .unavailable: Strings.isSpanish ? "Apple Intelligence no está disponible." : "Apple Intelligence is not available."
         }
     }
 
-    @Generable struct Sort {
-        @Guide(description: "question: the user wants to be told something, or is just talking. action: the user wants something done on the Mac", .anyOf(["question", "action"])) var kind: String
-    }
+    struct Sort { var kind: String }
+    /// Written as a dynamic schema, like `form`, so no macro plugin is needed to build.
+    static let sortForm: GenerationSchema = {
+        typealias Form = DynamicGenerationSchema
+        let kind = Form.Property(name: "kind", description: "question: the user wants to be told something, or is just talking. action: the user wants something done on the Mac", schema: Form(name: "kind", anyOf: ["question", "action"]))
+        return try! GenerationSchema(root: Form(name: "Sort", properties: [kind]), dependencies: [])
+    }()
     /// One step of its plan. `text`: what to write or choose, the app, the address or the question.
     struct Move: Equatable, Sendable { var action: String, control = "", text = "" }
 
@@ -56,12 +60,12 @@ public final class AppleBrain: Brain, @unchecked Sendable {
         ].compactMap { $0 }
         return try GenerationSchema(root: Form(name: "Plan", properties: [Form.Property(name: "steps", description: "The fewest steps that do exactly what was asked, in order", schema: Form(arrayOf: Form(name: "Step", anyOf: steps), minimumElements: 1, maximumElements: most(goal)))]), dependencies: [])
     }
-    private static let joins = Rule(#"\b(?:and|then|but|with|as|to be)\b|[,;:]"#, .caseInsensitive)
+    private static let joins = Rule(#"\b(?:and|then|but|with|as|to be|entonces|luego|pero)\b|[,;:]"#, .caseInsensitive)
     /// A short request has a short plan. With more room it goes on and on.
     static func most(_ goal: String) -> Int { joins.has(goal) ? 7 : Words.clean(goal).count < 4 ? 2 : 3 }
     /// Without what the user said not to do, and what it likes to add: the same control again, scrolling, something after the end, and for a short request, steps at the end that have nothing to do with it.
     static func trim(_ plan: [Move], _ goal: String, _ said: String = "") -> [Move] {
-        let scrolls = Rule(#"\b(?:scroll|down|up|top|bottom|further|more|rest)\b"#, .caseInsensitive).has(goal), about = marks(goal + " " + said)
+        let scrolls = Rule(#"\b(?:scroll|down|up|top|bottom|further|more|rest|desplaza\w*|arriba|abajo|inicio|tope|final)\b"#, .caseInsensitive).has(goal), about = marks(goal + " " + said)
         var out: [Move] = []
         for m in plan where !(m.action == "press button" && Gate.forbids(m.control, goal)) && !(m.action == "tick" && m.text == "off" && !akin(marks(m.control), about)) && !out.contains(where: { $0 == m || !m.control.isEmpty && $0.control == m.control }) && (scrolls || m.action != "scroll" || plan.count == 1) {
             out.append(m); if ["switch window", "open app", "open website", "tell me when", "ask user", "cannot"].contains(m.action) { break }
@@ -83,23 +87,41 @@ public final class AppleBrain: Brain, @unchecked Sendable {
 
     // MARK: does the plan have to do with the request
 
-    private static let dull: Set<String> = ["the", "and", "for", "with", "this", "that", "from", "into", "please", "can", "could", "you", "your", "want", "would", "like", "now", "just", "then", "click", "press", "tap", "open", "button", "link", "tab", "page", "window", "field", "box", "what", "how", "our", "his", "her", "its", "are", "was", "has", "have", "terp", "but", "don't", "not", "http", "https", "www", "com", "org", "net"]
+    private static let dull: Set<String> = ["the", "and", "for", "with", "this", "that", "from", "into", "please", "can", "could", "you", "your", "want", "would", "like", "now", "just", "then", "click", "press", "tap", "open", "button", "link", "tab", "page", "window", "field", "box", "what", "how", "our", "his", "her", "its", "are", "was", "has", "have", "terp", "but", "don't", "not", "http", "https", "www", "com", "org", "net",
+                                            // Stop-words en español (ya sin tildes tras `Words.clean`)
+                                            "para", "por", "que", "como", "este", "esta", "estos", "estas", "ese", "esa", "esos", "esas", "esto", "eso", "aqui", "alli", "ahora", "favor", "puedes", "podrias", "quiero", "quisiera", "necesito", "dame", "haz", "hacer", "hazlo", "clic", "presiona", "pulsa", "abre", "abrir", "boton", "enlace", "pestana", "pagina", "ventana", "campo", "cuadro", "caja", "muestra", "mostrar", "dime", "decir", "vamos", "gracias", "tambien", "pero", "sino", "tampoco", "ningun", "ninguna", "unos", "unas", "una", "uno", "los", "las", "del"]
     private static let kin: [Set<String>] = [["home", "homepage", "start"], ["mail", "inbox", "email", "gmail"], ["post", "tweet", "publish"], ["delete", "remove", "trash", "bin", "erase"], ["settings", "preferences", "options"], ["search", "find", "look"], ["save", "store", "keep"],
-        ["send", "tell", "message", "reply", "text", "write"], ["add", "create", "new", "make", "compose"], ["next", "forward", "continue"], ["back", "previous"], ["sign", "log", "login", "account"], ["cancel", "close", "dismiss"], ["play", "watch", "listen", "video"], ["browser", "brave", "safari", "chrome", "firefox", "edge", "internet", "web"], ["picture", "photo", "image"], ["buy", "order", "cart", "checkout"]]
+        ["send", "tell", "message", "reply", "text", "write"], ["add", "create", "new", "make", "compose"], ["next", "forward", "continue"], ["back", "previous"], ["sign", "log", "login", "account"], ["cancel", "close", "dismiss"], ["play", "watch", "listen", "video"], ["browser", "brave", "safari", "chrome", "firefox", "edge", "internet", "web"], ["picture", "photo", "image"], ["buy", "order", "cart", "checkout"],
+        // Sinónimos bilingües español–inglés para que un plan sobre botones en inglés valide una orden en español y al revés
+        ["send", "tell", "message", "write", "enviar", "envia", "mandar", "manda", "mensaje", "mensajes", "responder", "contestar", "decir", "dile", "escribir"],
+        ["post", "publish", "publicar", "publica", "postear", "tweet"],
+        ["delete", "remove", "trash", "erase", "eliminar", "borrar", "quitar", "papelera", "descartar"],
+        ["save", "store", "keep", "guardar", "guarda"],
+        ["search", "find", "look", "buscar", "busca", "encontrar", "busqueda"],
+        ["settings", "preferences", "options", "ajustes", "configuracion", "preferencias", "opciones"],
+        ["home", "homepage", "start", "inicio", "principal"],
+        ["add", "create", "new", "make", "agregar", "anadir", "crear", "nuevo", "nueva", "redactar"],
+        ["next", "forward", "continue", "siguiente", "adelante", "continuar"],
+        ["back", "previous", "atras", "anterior", "volver", "regresar"],
+        ["cancel", "close", "dismiss", "cancelar", "cerrar"],
+        ["buy", "order", "cart", "checkout", "comprar", "compra", "pagar", "pedido", "carrito"],
+        ["open", "abrir", "abre"], ["picture", "photo", "image", "foto", "imagen"]]
     /// The words that say what something is about. "Two" is also "2".
     static func marks(_ t: String) -> Set<String> {
         let w = Words.clean(t).map { $0.hasSuffix("'s") ? String($0.dropLast(2)) : $0 }
-        return Set(w.filter { $0.count > 2 && !dull.contains($0) || Int($0) != nil } + w.compactMap { Reflexes.number($0).map(String.init) })
+        let articles: Set<String> = ["un", "una", "uno", "unos", "unas"]
+        return Set(w.filter { $0.count > 2 && !dull.contains($0) || Int($0) != nil } + w.compactMap { articles.contains($0) ? nil : Reflexes.number($0).map(String.init) })
     }
     static func akin(_ a: Set<String>, _ b: Set<String>) -> Bool {
         a.contains { x in b.contains { y in x == y || min(x.count, y.count) > 3 && (x.hasPrefix(y) || y.hasPrefix(x)) || kin.contains { $0.contains(x) && $0.contains(y) } } }
     }
     /// Going somewhere or picking something is all that selecting a row does.
-    private static let picks = Rule(#"\b(?:select|open|show|go|click|pick|choose|highlight|take|bring|view|read|see|switch|look|press|tap|mark|find|jump|play)\b"#, .caseInsensitive)
-    private static let not = Rule(#"\b(?:don['’]?t|do not|without|not|never|no)\b"#, .caseInsensitive)
-    private static let undoes = Rule(#"\b(?:cancel|close|discard|delete|remove|clear|reset|trash|quit|new|back|erase|undo)\b"#, .caseInsensitive)
+    private static let picks = Rule(#"\b(?:select|open|show|go|click|pick|choose|highlight|take|bring|view|read|see|switch|look|press|tap|mark|find|jump|play|selecciona|seleccionar|muestra|mostrar|elige|elegir|escoge|ver|lee|leer|mira|busca|encontrar|salta|reproduce|presiona|pulsa)\b"#, .caseInsensitive)
+    private static let not = Rule(#"\b(?:don['’]?t|do not|without|not|never|no|sin|nunca|jamas|tampoco)\b"#, .caseInsensitive)
+    private static let undoes = Rule(#"\b(?:cancel|close|discard|delete|remove|clear|reset|trash|quit|new|back|erase|undo|cancelar|cerrar|descartar|eliminar|borrar|quitar|limpiar|reiniciar|vaciar|deshacer|deshaz)\b"#, .caseInsensitive)
     static let half = "it selects a row, but does nothing with it"
-    private static let filler: Set<String> = ["add", "make", "create", "put", "set", "write", "tell", "send", "say", "says", "saying", "new", "called", "named", "also", "there", "one", "him", "them", "she", "they", "all", "let", "know", "some", "fill", "enter", "save", "submit", "post", "about", "who", "should", "will", "get", "give", "need", "needs", "wants", "message", "note"]
+    private static let filler: Set<String> = ["add", "make", "create", "put", "set", "write", "tell", "send", "say", "says", "saying", "new", "called", "named", "also", "there", "one", "him", "them", "she", "they", "all", "let", "know", "some", "fill", "enter", "save", "submit", "post", "about", "who", "should", "will", "get", "give", "need", "needs", "wants", "message", "note",
+                                              "anade", "anadir", "agrega", "agregar", "pon", "poner", "coloca", "escribe", "escribir", "manda", "mandar", "envia", "enviar", "di", "dile", "dice", "decir", "llamado", "llamada", "tambien", "ahi", "ellos", "ellas", "todas", "todos", "deja", "dejar", "rellena", "rellenar", "completa", "guardar", "publicar", "sobre", "quien", "deberia", "quiere", "mensaje", "nota"]
     /// What the user said and a plan that fills in a form leaves out: "two wall clocks", and no item is chosen. The form would be sent with whatever stood there.
     static func left(_ plan: [Move], _ goal: String, _ title: String = "") -> String? {
         guard plan.last?.action == "press button", plan.contains(where: { ["write", "choose"].contains($0.action) }) else { return nil }
@@ -112,9 +134,9 @@ public final class AppleBrain: Brain, @unchecked Sendable {
         return out.isEmpty ? nil : out.prefix(6).joined(separator: " ")
     }
 
-    private static let clock = Rule(#"\b(\d{1,2}(?::\d\d)? ?[ap]\.?m\b\.?|\d{1,2}:\d\d|noon|midnight)|\bat (\d{1,2})(?=[,.!]|$| on\b)"#, .caseInsensitive)
-    private static let starts = Rule(#"\b(?:time|starts?|begins?|hour)\b"#, .caseInsensitive), tells = Rule(#"^\W*(?:please |can you |could you )?(?:tell|send|reply|text|write|message|answer|post|say|let|ask)\b"#, .caseInsensitive)
-    private static let telling = Rule(#"^\W*(?:please |can you |could you )?(?:(?:tell|message|text) (?:(?:the|my|our) )?[\w'’-]+|let (?:(?:the|my|our) )?[\w'’-]+ know)(?: that)?[,:]? (?=\S+ \S)"#, .caseInsensitive)
+    private static let clock = Rule(#"\b(\d{1,2}(?::\d\d)? ?[ap]\.?m\b\.?|\d{1,2}:\d\d|noon|midnight|mediodia|mediodía|medianoche)|\b(?:at|a las|a la|las) (\d{1,2})(?=[,.!]|$| on\b| de\b)"#, .caseInsensitive)
+    private static let starts = Rule(#"\b(?:time|starts?|begins?|hour|hora|empieza|comienza|inicia)\b"#, .caseInsensitive), tells = Rule(#"^\W*(?:please |can you |could you |por favor )?(?:tell|send|reply|text|write|message|answer|post|say|let|ask|dile|escribe|envia|enviar|manda|mandar|responde|publica|publicar|contesta)\b"#, .caseInsensitive)
+    private static let telling = Rule(#"^\W*(?:please |can you |could you )?(?:(?:tell|message|text) (?:(?:the|my|our) )?[\w'’-]+|let (?:(?:the|my|our) )?[\w'’-]+ know)(?: that)?[,:]? (?=\S+ \S)|^\W*(?:por favor )?(?:(?:dile a|escribe a|envia a|manda a|mensajea a) (?:(?:el|la|mi) )?[\w'’-]+ (?:que )?|avisa(?:le)? a (?:(?:el|la) )?[\w'’-]+ que )(?=\S+ \S)"#, .caseInsensitive)
     /// "Tell Maya I'm in" is what Terp was told. What Maya gets is "I'm in".
     static func told(_ plan: [Move], _ goal: String) -> [Move] {
         guard telling.has(goal) else { return plan }
@@ -138,11 +160,11 @@ public final class AppleBrain: Brain, @unchecked Sendable {
         let about = marks(goal), hits = Set(all.filter { akin(marks($0.name), about) }.prefix(25).map(\.id)), more = Set(all.filter { !hits.contains($0.id) }.prefix(40 - hits.count).map(\.id))
         return all.filter { hits.contains($0.id) || more.contains($0.id) }
     }
-    private static let there = Rule(#"^(?:(?:please|can you|could you|now|then|terp|hey|ok|okay),? )*(?:go(?: back)? to|open(?: up)?|show me|take me to|bring me to|bring up|switch(?: over)? to|get me to) (.+?)[.!]*$"#, .caseInsensitive)
+    private static let there = Rule(#"^(?:(?:please|can you|could you|now|then|terp|hey|ok|okay|por favor|oye),? )*(?:go(?: back)? to|open(?: up)?|show me|take me to|bring me to|bring up|switch(?: over)? to|get me to|ve a|ir a|abre|abrir|mu[eé]strame|ll[eé]vame a|vamos a|cambia a) (.+?)[.!]*$"#, .caseInsensitive)
     /// "Take me to my notifications", and one single thing here is called something like that: this needs no model.
     static func only(_ goal: String, _ all: [Control], _ windows: [Window]) -> [String: Any]? {
         guard !joins.has(goal), let t = there.full(goal)?[1] else { return nil }
-        let want = marks(t).subtracting(["list", "section", "app", "screen", "menu", "site", "website"]).filter { Int($0) == nil }; guard !want.isEmpty, want.count < 5 else { return nil }
+        let want = marks(t).subtracting(["list", "section", "app", "screen", "menu", "site", "website", "lista", "seccion", "aplicacion", "pantalla", "sitio"]).filter { Int($0) == nil }; guard !want.isEmpty, want.count < 5 else { return nil }
         func hit(_ name: String) -> Bool { let n = marks(name); return want.allSatisfy { w in akin([w], n) } }
         let c = all.filter { ["button", "link", "tab"].contains($0.kind) && hit($0.name) }, w = windows.filter { !$0.here && hit($0.name) }
         if c.count == 1, w.isEmpty { return ["do": "click", "id": c[0].id] }
@@ -193,35 +215,36 @@ public final class AppleBrain: Brain, @unchecked Sendable {
         let same = able.filter { $0.name == want || Words.joined($0.name) == w }
         if same.count == 1 { return same[0] }
         // As whole words: "post office" is not the Post button, but "the Save button" is the Save button.
-        let bare = w.split(separator: " ").filter { !["the", "a", "button", "field", "box", "row", "checkbox", "menu", "link", "tab", "popup"].contains($0) }.joined(separator: " ")
+        let bare = w.split(separator: " ").filter { !["the", "a", "button", "field", "box", "row", "checkbox", "menu", "link", "tab", "popup", "el", "la", "boton", "campo", "caja", "fila", "casilla", "enlace", "pestana"].contains($0) }.joined(separator: " ")
         let near = able.filter { let n = Words.joined($0.name); return n.hasPrefix(w) || " \(n) ".contains(" \(w) ") || !bare.isEmpty && n == bare }
         return same.isEmpty && near.count == 1 ? near[0] : nil
     }
 
     /// Its plan as the same lines the larger brains write.
     static func lines(_ moves: [Move], _ all: [Control], _ windows: [Window] = []) -> [[String: Any]] {
+        let sp = Strings.current.isSpanish, hereSaid = sp ? "Aquí está." : "Here it is."
         var out: [[String: Any]] = [], checks: [[String: Any]] = [], pressed = false
         for m in moves {
             switch m.action {
             case "write", "choose", "tick", "select row", "press button":
-                guard let c = pick(m.control, m.action, all) else { return out + [["do": out.isEmpty ? "ask" : "fail", "say": "I could not find “\(m.control.cut(40))” in this window."]] }
-                let off = m.action == "tick" && ["off", "no", "false", "untick", "uncheck"].contains(Words.joined(m.text))
+                guard let c = pick(m.control, m.action, all) else { return out + [["do": out.isEmpty ? "ask" : "fail", "say": sp ? "No encontré «\(m.control.cut(40))» en esta ventana." : "I could not find “\(m.control.cut(40))” in this window."]] }
+                let off = m.action == "tick" && ["off", "no", "false", "untick", "uncheck", "desactivado", "apagado", "desmarcar"].contains(Words.joined(m.text))
                 if off { if c.on { out.append(["do": "click", "id": c.id]) }; checks.append(["id": c.id, "selected": false]); continue }
                 if ["tick", "select row"].contains(m.action), c.on { checks.append(["id": c.id, "selected": true]); continue }        // it is already
                 if c.kind == "radio" || m.action == "select row" || m.action == "tick" { out.append(["do": "click", "id": c.id]); if !pressed && c.kind != "link" { checks.append(["id": c.id, "selected": true]) } }
                 else if m.action == "write" || m.action == "choose" { out.append(["do": "set", "id": c.id, "value": m.text]); if !pressed { checks.append(["id": c.id, "value": m.text]) } }
                 else { out.append(["do": "click", "id": c.id]); checks = [["changed": 0]]; pressed = true }
             case "menu": out.append(["do": "menu", "path": m.text.replacingOccurrences(of: "->", with: ">").components(separatedBy: CharacterSet(charactersIn: ">›→/")).map { $0.trimmingCharacters(in: .whitespaces) }]); checks = [["changed": 0]]; pressed = true
-            case "scroll": out.append(["do": "scroll", "way": m.text.lowercased().contains("up") ? "up" : "down"])
+            case "scroll": out.append(["do": "scroll", "way": m.text.lowercased().contains("up") || m.text.lowercased().contains("arriba") ? "up" : "down"])
             case "remember": out.append(["do": "remember", "note": m.text])
-            case "open app": return out + [["do": "open", "app": m.text.isEmpty ? m.control : m.text, "say": "Here it is."]]
-            case "open website": return out + [["do": "go", "url": m.text, "say": "Here it is."]]
+            case "open app": return out + [["do": "open", "app": m.text.isEmpty ? m.control : m.text, "say": hereSaid]]
+            case "open website": return out + [["do": "go", "url": m.text, "say": hereSaid]]
             case "switch window":
-                guard let w = windows.first(where: { $0.name == m.control }) else { return out + [["do": out.isEmpty ? "ask" : "fail", "say": "I could not find that window."]] }
-                return out + [["do": "window", "window": w.number, "say": "Here it is."]]
+                guard let w = windows.first(where: { $0.name == m.control }) else { return out + [["do": out.isEmpty ? "ask" : "fail", "say": sp ? "No encontré esa ventana." : "I could not find that window."]] }
+                return out + [["do": "window", "window": w.number, "say": hereSaid]]
             case "tell me when": return out + [["do": "watch", "shows": m.text.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”'."))], ["do": "done"]]
-            case "ask user": return out + [["do": "ask", "say": m.text.isEmpty ? "What exactly should I do?" : m.text]]
-            default: return out + [["do": "fail", "say": "That is more than the small model on this Mac can plan. Choose another brain in Settings for jobs like this."]]
+            case "ask user": return out + [["do": "ask", "say": m.text.isEmpty ? (sp ? "¿Qué hago exactamente?" : "What exactly should I do?") : m.text]]
+            default: return out + [["do": "fail", "say": sp ? "Eso supera lo que puede planificar el modelo pequeño de este Mac. Elige otro cerebro en Ajustes para trabajos así." : "That is more than the small model on this Mac can plan. Choose another brain in Settings for jobs like this."]]
             }
         }
         // It only says what was seen to happen, not what the model thinks of it.
@@ -244,14 +267,19 @@ public final class AppleBrain: Brain, @unchecked Sendable {
     /// It gets one try: asked again, it presses the same button again. So when something is not right after its steps, it stops and says what the window said.
     static func ending(_ text: String) -> [String: Any]? {
         func said(_ t: String?) -> String { (try? JSONSerialization.jsonObject(with: Data((t ?? "").utf8), options: .fragmentsAllowed)) as? String ?? "" }
-        if let m = cameUp.find(text), let all = m[0], all.hasPrefix("Not finished:") || all.hasSuffix("Problem:") { return ["do": "fail", "say": "I pressed “\(said(m[1]).cut(40))”, and then the window said “\(said(m[2]).cut(120))”. I stopped there."] }
+        if let m = cameUp.find(text), let all = m[0], all.hasPrefix("Not finished:") || all.hasSuffix("Problem:") {
+            return ["do": "fail", "say": Strings.current.isSpanish ? "Pulsé «\(said(m[1]).cut(40))» y luego la ventana dijo «\(said(m[2]).cut(120))». Me detuve ahí." : "I pressed “\(said(m[1]).cut(40))”, and then the window said “\(said(m[2]).cut(120))”. I stopped there."]
+        }
         let t = still.replace(text, "")
         guard t.hasPrefix("Problem:") || t.hasPrefix("What came back") || t.hasPrefix("Steps that") else { return nil }
         let wrote = t.hasPrefix("Problem: the user said") && Rule(#"^Steps that already ran[^\[]*\[\{"#, .anchorsMatchLines).has(t)
-        return ["do": wrote ? "answer" : "fail", "say": wrote ? "I wrote it and left the rest alone." : t.hasPrefix("Problem: these") ? "I did that, but the window does not show that it worked. Please check it." : "That did not go as planned, so I stopped. Please check the window."]
+        let say: String
+        if Strings.current.isSpanish { say = wrote ? "Lo escribí y dejé el resto sin tocar." : t.hasPrefix("Problem: these") ? "Lo hice, pero la ventana no muestra que haya funcionado. Revísalo, por favor." : "Eso no salió como se planeó, así que me detuve. Revisa la ventana." }
+        else { say = wrote ? "I wrote it and left the rest alone." : t.hasPrefix("Problem: these") ? "I did that, but the window does not show that it worked. Please check it." : "That did not go as planned, so I stopped. Please check the window." }
+        return ["do": wrote ? "answer" : "fail", "say": say]
     }
 
-    public func warm() async throws { if let t = Self.trouble { throw Down(t) }; LanguageModelSession(instructions: Prompts.small).prewarm() }
+    public func warm() async throws { if let t = Self.trouble { throw Down(t) }; LanguageModelSession(instructions: Prompts.small + Prompts.languageNote(Strings.localeIdentifier)).prewarm() }
     public func fresh() {}
     public func stop() { job?.cancel() }
 
@@ -260,7 +288,7 @@ public final class AppleBrain: Brain, @unchecked Sendable {
         if plans, let end = Self.ending(text) { let line = Step(end).description + "\n"; onText(line); return line }
         let plans = plans, q = String(text.prefix(room + 5_000)), cold = GenerationOptions(temperature: 0)
         let job = Task { () throws -> String in
-            func answer() async throws -> String { try await LanguageModelSession(instructions: Prompts.smallAnswer).respond(to: q).content }
+            func answer() async throws -> String { try await LanguageModelSession(instructions: Prompts.smallAnswer + Prompts.languageNote(Strings.localeIdentifier)).respond(to: q).content }
             guard plans else { let a = try await answer(); onText(a); return a }
             let goal = Self.goal.find(q)?[1] ?? q.cut(300)
             let all = Self.controls(q), open = Self.windows(q), bare = (try? JSONSerialization.jsonObject(with: Data(goal.utf8), options: .fragmentsAllowed)) as? String ?? goal
@@ -268,14 +296,15 @@ public final class AppleBrain: Brain, @unchecked Sendable {
                 let l = ([one] + (one["id"] == nil ? [] : [["do": "done", "expect": [["changed": 0]]]])).map { Step($0).description }.joined(separator: "\n") + "\n"
                 onText(l); return l
             }
-            let sort = try await LanguageModelSession(instructions: "Sort what a user says to their computer.").respond(to: "The user says: \(goal)", generating: Sort.self, options: cold).content
+            let sorted = try await LanguageModelSession(instructions: "Sort what a user says to their computer.").respond(to: "The user says: \(goal)", schema: Self.sortForm, options: cold).content
+            let sort = Sort(kind: (try? sorted.value(String.self, forProperty: "kind")) ?? "action")
             var out: [[String: Any]]
             if sort.kind == "question" { out = [["do": "answer", "say": try await answer().flat]] }
             else {
                 // The goal goes last: what is read last is what it keeps to.
                 let near = Self.near(all, bare), kept = Set(near.map(\.id))
                 let list = Self.number.replace(q.components(separatedBy: "\n").filter { l in Self.listed.find(l).flatMap { Int($0[1] ?? "") }.map { kept.contains($0) } ?? true }.joined(separator: "\n"), "")
-                let form = try Self.form(near, open, bare), s = LanguageModelSession(instructions: Prompts.small), said = Self.before(q, bare)
+                let form = try Self.form(near, open, bare), s = LanguageModelSession(instructions: Prompts.small + Prompts.languageNote(Strings.localeIdentifier)), said = Self.before(q, bare)
                 var plan = Self.trim(try Self.moves(try await s.respond(to: list + "\n\nThe user asks: \(goal)\nPlan only this.", schema: form, options: cold).content), bare, said)
                 // Nothing has run yet, so it may think again, once.
                 let title = Self.heading.find(q)?[1] ?? ""
@@ -285,8 +314,9 @@ public final class AppleBrain: Brain, @unchecked Sendable {
                     plan = Self.trim(try Self.moves(try await s.respond(to: "That plan is wrong: \(why). The user asks: \(goal)\nPlan again. If you are not sure what is meant, use ask user.", schema: form, options: cold).content), bare, said)
                     plan = Self.told(Self.timed(plan, bare, near), bare)
                 }
-                out = Self.odd(plan, bare, said) != nil ? [["do": "ask", "say": "I am not sure what you mean by “\(bare.cut(60))”. Can you say it another way?"]]
-                    : Self.left(plan, bare, title).map { [["do": "ask", "say": "I did nothing yet, because I would have left out “\($0)”. Can you say it another way, or in two parts?"]] } ?? Self.lines(plan, all, open)
+                let sp = Strings.current.isSpanish
+                out = Self.odd(plan, bare, said) != nil ? [["do": "ask", "say": sp ? "No estoy seguro de qué quieres decir con «\(bare.cut(60))». ¿Puedes decirlo de otra forma?" : "I am not sure what you mean by “\(bare.cut(60))”. Can you say it another way?"]]
+                    : Self.left(plan, bare, title).map { [["do": "ask", "say": sp ? "Todavía no hice nada, porque habría dejado fuera «\($0)». ¿Puedes decirlo de otra forma o en dos partes?" : "I did nothing yet, because I would have left out “\($0)”. Can you say it another way, or in two parts?"]] } ?? Self.lines(plan, all, open)
             }
             let lines = out.map { Step($0).description }.joined(separator: "\n") + "\n"
             onText(lines)
@@ -294,13 +324,13 @@ public final class AppleBrain: Brain, @unchecked Sendable {
         }
         self.job = job
         do { return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() } }
-        catch is CancellationError { throw Down("Stopped.") }
+        catch is CancellationError { throw Down(Strings.isSpanish ? "Detenido." : "Stopped.") }
         catch let e as Down { throw e }
         catch {                                                 // the type of this error differs between macOS 26 and 27, its case names do not
-            let why = String(describing: error)
-            if ["guardrail", "refusal", "unsafe"].contains(where: { why.localizedCaseInsensitiveContains($0) }) { throw Down("Apple's safety filter turned that one down, which it does with harmless things too. Say it another way, or choose another brain in Settings.") }
-            if why.contains("rateLimited") || why.contains("concurrent") { throw Down("Apple's model is busy. Try again in a moment.") }
-            throw Down("That is too much for the model on this Mac. Choose another brain in Settings for bigger jobs.")
+            let why = String(describing: error), sp = Strings.isSpanish
+            if ["guardrail", "refusal", "unsafe"].contains(where: { why.localizedCaseInsensitiveContains($0) }) { throw Down(sp ? "El filtro de seguridad de Apple rechazó eso, como hace a veces con cosas inofensivas. Dilo de otra forma o elige otro cerebro en Ajustes." : "Apple's safety filter turned that one down, which it does with harmless things too. Say it another way, or choose another brain in Settings.") }
+            if why.contains("rateLimited") || why.contains("concurrent") { throw Down(sp ? "El modelo de Apple está ocupado. Inténtalo de nuevo en un momento." : "Apple's model is busy. Try again in a moment.") }
+            throw Down(sp ? "Eso es demasiado para el modelo de este Mac. Elige otro cerebro en Ajustes para trabajos más grandes." : "That is too much for the model on this Mac. Choose another brain in Settings for bigger jobs.")
         }
     }
 }

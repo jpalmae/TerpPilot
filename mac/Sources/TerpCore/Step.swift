@@ -35,6 +35,7 @@ public struct Step: @unchecked Sendable, CustomStringConvertible {
 
     /// What it did, for the bar and the history.
     public func told(_ name: String?) -> String {
+        if let es = Strings.current.stepTold(act, raw, name) { return es }
         let n = (name ?? "").flat.cut(48)
         switch act {
         case "click": return n.isEmpty ? "Pressed a control" : "Pressed \(n)"

@@ -21,6 +21,8 @@ import TerpCore
     private(set) var quiet = false
     private(set) var dictating = false
     private(set) var failed = false
+    /// Aviso no fatal de STT (por ejemplo, modelo on-device de respaldo para el idioma elegido).
+    private(set) var speechWarning: String?
     /// What comes next. `of`: the run of a routine it belongs to.
     struct Next: Equatable { var goal: String, of: Int? = nil }
     private(set) var waiting: [Next] = []
@@ -101,6 +103,9 @@ import TerpCore
         services.app = { [weak desktop] in desktop?.named($0) }
         pilot = Pilot(desktop: desktop, services: services, planner: { try await brains.planner() }, thinker: { try await brains.thinker(web: $0) })
         brains.use(prefs)
+        Strings.localeIdentifier = prefs.locale
+        ears.localeIdentifier = prefs.locale
+        ears.warning = { [weak self] msg in Task { @MainActor in self?.sttWarning(msg) } }
         services.stopped = { [weak pilot] in pilot?.halted ?? true }
         services.keep = { [weak pilot] in pilot?.keep($0) }
         services.changed = { [weak self] in Task { @MainActor in self?.refresh() } }
@@ -158,11 +163,28 @@ import TerpCore
 
     private func applied(_ old: Preferences) {
         // What was said to one brain is not passed on to another.
-        if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress { talk = [] }
+        if prefs.brain != old.brain || prefs.serverAddress != old.serverAddress || prefs.locale != old.locale { talk = [] }
         if old.speaks && !prefs.speaks { voice.hush() }          // also in the middle of a sentence
         if prefs.shortcut != old.shortcut { shortcutTaken = !key.use(prefs.shortcut) }
         overlay.pointer = prefs.pointer; overlay.recorded = prefs.recorded
+        if prefs.locale != old.locale {
+            let newLocale = Strings.normalizeLocale(prefs.locale)
+            if prefs.locale != newLocale { prefs.locale = newLocale; return }
+            Strings.localeIdentifier = newLocale
+            ears.localeIdentifier = newLocale
+            speechWarning = nil
+            // Los cerebros se crean de nuevo con las instrucciones del nuevo idioma.
+            stale = true; renewIfStale()
+            brains.reset()
+            if open || opening { hangUp() }
+            if !busy { line = ""; sub = "" }
+        }
         brains.use(prefs)
+    }
+
+    private func sttWarning(_ msg: String) {
+        speechWarning = msg
+        if phase == .listening || phase == .opening { sub = msg }
     }
     private func refresh() {
         alarms = services.alarms; notes = services.notes; routines = services.routines
@@ -205,9 +227,10 @@ import TerpCore
         guard !open, !opening else { return }
         guard prefs.ready else { return show("home") }          // first choose what Terp may do, and who thinks
         opening = true; endAfter = false; settling = false; failed = false; typing = false
+        ears.localeIdentifier = prefs.locale
         round += 1
         let mine = round, start = ears.open()
-        if phase == .asleep { phase = .opening; put("One moment") }
+        if phase == .asleep { phase = .opening; put(Strings.current.oneMoment) }
         Task {
             let got = await start.value
             guard mine == round else { return }             // ended or opened again meanwhile
@@ -215,12 +238,12 @@ import TerpCore
                 try got.get()
                 open = true; heard = ""; tried = ""; lastWord = Date()
                 if phase == .opening { phase = .listening }
-                if !busy { put("Listening") }
+                if !busy { put(Strings.current.listening) }
                 NSSound(named: "Tink")?.play()
                 names(); Task { await brains.warm().value; if mine == round { readAhead() } }
             } catch {
                 if phase == .opening { phase = .asleep }
-                tell((error as? Down)?.description ?? "The microphone could not be opened.", bad: true)
+                tell((error as? Down)?.description ?? Strings.current.micOpenFailed, bad: true)
             }
             opening = false
             permits.look()
@@ -246,7 +269,7 @@ import TerpCore
         if !busy { phase = .asleep; put("") }
         pilot.stopRolling(); if !keep { pilot.dropChoice() }
     }
-    func mute() { muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? "Muted" : "Listening") }
+    func mute() { muted.toggle(); ears.muted = muted; heard = ""; tried = ""; aiming = nil; ears.cut(); put(muted ? Strings.current.muted : Strings.current.listening) }
 
     // MARK: hearing
 
@@ -297,7 +320,7 @@ import TerpCore
             } else if still > (dictating ? 0.9 : Words.settles(heard)) { commit() }
         }
         // What was said or done stays for a moment, then only the mark is left.
-        if phase == .listening, heard.isEmpty, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(2.6, 1.2 + Double(line.count) * 0.055), line != "Muted" { put("") }
+        if phase == .listening, heard.isEmpty, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(2.6, 1.2 + Double(line.count) * 0.055), line != Strings.current.muted { put("") }
         if phase == .asleep, !line.isEmpty, !speaking, Date().timeIntervalSince(shownAt) > max(4, 1.4 + Double(line.count) * 0.06) { put(""); failed = false }
         // A microphone nobody talks to is closed again.
         if open, !busy, !speaking, !pilot.rolling, Date().timeIntervalSince(lastWord) > 180 { hangUp() }
@@ -328,24 +351,24 @@ import TerpCore
         guard prefs.ready else { return show("home") }
         lastWord = Date()
         if phase == .holding {
-            guard let yes = Words.verdict(t, to: question) else { return put(line, "Please say yes or no") }
+            guard let yes = Words.verdict(t, to: question) else { return put(line, Strings.current.pleaseSayYesOrNo) }
             if !yes, !Words.onlyAnswer(t), !Words.isStop(t) { instead = true; waiting = [Next(goal: t)] }        // "no, send it to Ada instead"
             return reply(yes)
         }
         if Words.isStop(t) { return stop() }
         if dictating {
-            if Words.endsDictation(t) { dictating = false; return tell("Dictation is off", aloud: false) }
+            if Words.endsDictation(t) { dictating = false; return tell(Strings.current.isSpanish ? "Dictado desactivado" : "Dictation is off", aloud: false) }
             return write(t)
         }
         if Words.isGoodbye(t) && open { voice.hush(); hangUp(); return }
         switch Words.mode(t) {
-        case .hush: quiet = true; return tell("Quiet mode is on", aloud: false)
-        case .loud: quiet = false; return tell("I can talk again")
-        case .dictate where endAfter || isDown && pushing: return tell("Tap the key instead of holding it, then say “dictation”", aloud: false)          // the microphone is only open while the key is held
-        case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put("Dictating", "Say “done” to end"); return
+        case .hush: quiet = true; return tell(Strings.current.isSpanish ? "Modo silencio activado" : "Quiet mode is on", aloud: false)
+        case .loud: quiet = false; return tell(Strings.current.isSpanish ? "Puedo hablar de nuevo" : "I can talk again")
+        case .dictate where endAfter || isDown && pushing: return tell(Strings.current.isSpanish ? "Pulsa la tecla en vez de mantenerla, y luego di «dictado»" : "Tap the key instead of holding it, then say “dictation”", aloud: false)          // the microphone is only open while the key is held
+        case .dictate: dictating = true; book += 1; aiming = nil; written = written.filter { $0.key > book - 4 }; spoiled = spoiled.filter { $0 > book - 20 }; put(Strings.current.isSpanish ? "Dictando" : "Dictating", Strings.current.isSpanish ? "Di «listo» para terminar" : "Say “done” to end"); return
         case nil: break
         }
-        if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = "Next: \(t.cut(44))"; return }
+        if busy || job != nil || !waiting.isEmpty { waiting.append(Next(goal: t)); sub = Strings.current.nextPrefix(t.cut(44)); return }
         if let r = services.routine(for: t) { return run(r) }
         let all = begun.flatMap { Date().timeIntervalSince($0.at) < 12 ? Words.whole($0.text, t) : nil } ?? t
         begun = Words.stump(all) == nil ? nil : (all, Date())
@@ -402,7 +425,7 @@ import TerpCore
             let shown = trial?.shown == true
             job = nil; trying = false; trial = nil; renewIfStale()
             guard let o else {                              // not a short command after all; the pause decides
-                if halting { halting = false; rested(); overlay.clear(); put(open ? "Stopped" : ""); finishPush() } else if shown || busy { begin(goal, quick: false) }
+                if halting { halting = false; rested(); overlay.clear(); put(open ? Strings.current.stopped : ""); finishPush() } else if shown || busy { begin(goal, quick: false) }
                 return
             }
             finish(goal, o, app, quick && !shown && o.status != .stopped ? place : nil)
@@ -423,7 +446,7 @@ import TerpCore
     private func finish(_ goal: String, _ o: Pilot.Outcome, _ app: String, _ place: CMTime?) {
         rested()
         took = o.status == .ask || o.ms < 50 ? "" : String(format: "%.1f s", Double(o.ms) / 1000)
-        let words = o.say.isEmpty ? o.status == .stopped ? "Stopped" : o.steps.last ?? "Done" : o.say
+        let words = o.say.isEmpty ? o.status == .stopped ? Strings.current.stopped : o.steps.last ?? Strings.current.done : o.say
         failed = o.status == .error
         line = words; sub = ""; yours = false; shownAt = Date(); undoable = o.undo && o.status != .stopped; undoAt = Date(); streamed = ""
         talk += ["user: \(goal)", "assistant: \(words)"]; talk = talk.suffix(12)
@@ -443,7 +466,7 @@ import TerpCore
     private func finishPush() {
         func free() -> Bool { endAfter && !settling && job == nil && !busy && !speaking && waiting.isEmpty }
         if free(), !heard.isEmpty { commit() }
-        if free() { let l = line == "Listening" ? "" : line, t = took, u = undoable; hangUp(keep: true); undoable = u; line = l; took = t; shownAt = Date() }
+        if free() { let l = line == Strings.current.listening ? "" : line, t = took, u = undoable; hangUp(keep: true); undoable = u; line = l; took = t; shownAt = Date() }
     }
     /// An answer is spoken to its end before the next thing begins.
     private func next() {
@@ -458,13 +481,13 @@ import TerpCore
         waiting = []; instead = false; chain = nil; dictating = false; written = [:]; book += 1; sheet += 1; heard = ""; tried = ""; aiming = nil; if open { ears.cut() }
         halting = job != nil; voice.hush(); pilot.stopRolling(); pilot.halt(); pilot.dropChoice()
         if phase == .holding { reply(false) }
-        if job == nil { overlay.clear(); put(open ? "Stopped" : "") } else { line = "Stopping"; yours = false }
+        if job == nil { overlay.clear(); put(open ? Strings.current.stopped : "") } else { line = Strings.current.stopping; yours = false }
     }
 
     private func on(_ e: Pilot.Event) {
         switch e {
         case .began: if trial?.began == nil { trial?.began = Date() }
-        case .thinking: if phase == .working { sub = "Thinking" }
+        case .thinking: if phase == .working { sub = Strings.current.thinking }
         case .step(let what, let ok, _): if ok { line = what; sub = ""; yours = false; shownAt = Date(); took = "" }
         case .touch(let r, let amber): overlay.touch(r, amber: amber)
         case .mark(let r, let name): overlay.mark(r, name)
@@ -485,11 +508,15 @@ import TerpCore
     private func ask(_ what: String) async -> Bool {
         if halting { return false }
         askedAt = Date()
-        AccessibilityNotification.Announcement("TerpPilot asks: \(what.count > 300 ? what.cut(300) + " There is more on the screen." : what)").post()
-        phase = .holding; question = what; line = "Should I do this?"; sub = open && !muted ? "Say yes or no" : ""; yours = false
+        let st = Strings.current, more = st.moreOnScreen
+        AccessibilityNotification.Announcement("\(st.askAnnouncementPrefix) \(what.count > 300 ? what.cut(300) + " " + more : what)").post()
+        phase = .holding; question = what; line = st.shouldIDoThis; sub = open && !muted ? st.sayYesOrNo : ""; yours = false
         heard = ""; ears.cut(question: true)            // a yes from before the question does not count
         NSSound(named: "Pop")?.play()
-        if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled { speak(what.count > 240 ? what.flat.cut(200) + " There is more on the screen. Should I?" : what.flat + ". Should I?") }
+        if open && !quiet && prefs.speaks && !NSWorkspace.shared.isVoiceOverEnabled {
+            let shortAsk = st.isSpanish ? "¿Lo hago?" : "Should I?"
+            speak(what.count > 240 ? what.flat.cut(200) + " " + more + " " + shortAsk : what.flat + ". " + shortAsk)
+        }
         return await withCheckedContinuation { answer = $0 }
     }
     /// By the mouse. A click that was already on its way when the question came up is not a yes to it.
@@ -497,7 +524,7 @@ import TerpCore
     func click(_ yes: Bool, asked: Date? = nil) { if let asked, asked != askedAt { return }; if !yes || Date().timeIntervalSince(askedAt) > 0.6 { reply(yes) } }
     func reply(_ yes: Bool) {
         guard let a = answer else { return }
-        answer = nil; question = ""; phase = .working; line = yes ? "On it" : "Leaving it"; sub = ""
+        answer = nil; question = ""; phase = .working; line = yes ? Strings.current.onIt : Strings.current.leavingIt; sub = ""
         voice.hush(); a.resume(returning: yes)
     }
 
@@ -525,13 +552,13 @@ import TerpCore
 
     private func put(_ l: String, _ s: String = "") { line = l; sub = s; yours = false; took = ""; shownAt = Date() }
     private func tell(_ text: String, bad: Bool = false, aloud: Bool = true) { failed = bad; put(text); if aloud { speak(text) } }
-    private func speak(_ t: String) { if prefs.speaks && !quiet { voice.say(t, voice: prefs.voice) } }
-    func sample(_ id: String) { voice.hush(); voice.say("Hi, this is how I sound.", voice: id) }
+    private func speak(_ t: String) { if prefs.speaks && !quiet { voice.say(t, voice: prefs.voice, locale: prefs.locale) } }
+    func sample(_ id: String) { voice.hush(); voice.say(Strings(locale: prefs.locale).sampleVoiceText, voice: id, locale: prefs.locale) }
 
     @ObservationIgnored private var late: [String] = []
     private func ring(_ a: Alarm) {
         for k in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(k) * 1.1) { NSSound(named: "Glass")?.play() } }
-        let what = a.what.isEmpty ? "Your timer is done" : a.what.hasPrefix("to ") ? "Time \(a.what)" : "Time for \(a.what)"          // "Time to call mom"
+        let what = Strings(locale: prefs.locale).timerDone(a.what)          // "Time to call mom" / "Es hora de llamar a mamá"
         announce(what)
     }
     private func announce(_ what: String) { if busy || speaking || locked { late.append(what) } else { put(what); speak(what) } }          // after the question, or the job
@@ -554,7 +581,7 @@ import TerpCore
             let sees = try await brains.test()
             if let sees, prefs.brain == .server, server == prefs.serverAddress + prefs.serverModel, prefs.serverSees != sees { prefs.serverSees = sees }          // tried, not guessed
             return nil
-        } catch { return (error as? Down)?.description ?? "That did not work." }
+        } catch { return (error as? Down)?.description ?? (Strings.current.isSpanish ? "Eso no funcionó." : "That did not work.") }
     }
 
     #if DEBUG
@@ -580,7 +607,7 @@ final class Brains: @unchecked Sendable {
         old.forEach { $0.close() }
     }
     private func change(_ p: Preferences) -> [Brain] {
-        let same = p.brain == prefs.brain && p.chatgptModel == prefs.chatgptModel && p.claudeModel == prefs.claudeModel && p.thinkerModel == prefs.thinkerModel && p.geminiModel == prefs.geminiModel && p.geminiThinker == prefs.geminiThinker && p.serverAddress == prefs.serverAddress && p.serverModel == prefs.serverModel && p.serverSees == prefs.serverSees && p.serverThinks == prefs.serverThinks
+        let same = p.locale == prefs.locale && p.brain == prefs.brain && p.chatgptModel == prefs.chatgptModel && p.claudeModel == prefs.claudeModel && p.thinkerModel == prefs.thinkerModel && p.geminiModel == prefs.geminiModel && p.geminiThinker == prefs.geminiThinker && p.serverAddress == prefs.serverAddress && p.serverModel == prefs.serverModel && p.serverSees == prefs.serverSees && p.serverThinks == prefs.serverThinks
         prefs = p
         return same ? [] : drop()
     }
@@ -591,7 +618,7 @@ final class Brains: @unchecked Sendable {
     private var count = 0
 
     private func make(_ p: Preferences, _ thinking: Bool, web: Bool) throws -> Brain {
-        let rules = thinking ? Prompts.thinker : Prompts.planner
+        let rules = (thinking ? Prompts.thinker : Prompts.planner) + Prompts.languageNote(p.locale)
         if let no = p.brain.missing { throw Down(no) }
         switch p.brain {
         case .apple: return AppleBrain(plans: !thinking)

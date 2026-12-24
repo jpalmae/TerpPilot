@@ -29,7 +29,7 @@ public final class MacServices: Services, @unchecked Sendable {
 
     public func facts() -> String {
         lock.lock(); defer { lock.unlock() }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE d MMMM yyyy, HH:mm"
+        let sp = Strings.current.isSpanish, f = DateFormatter(); f.locale = Locale(identifier: sp ? "es_ES_POSIX" : "en_US_POSIX"); f.dateFormat = sp ? "EEEE d 'de' MMMM 'de' yyyy, HH:mm" : "EEEE d MMMM yyyy, HH:mm"
         var s = "Now: \(f.string(from: Date()))."
         if let v = Self.volume() { s += " Volume: \(v)." }
         if !alarms.isEmpty { s += "\nTimers: " + alarms.map { "\($0.what.isEmpty ? "timer" : $0.what.json) in \(max(1, Int($0.at.timeIntervalSinceNow / 60))) min" }.joined(separator: ", ") }
@@ -89,7 +89,7 @@ public final class MacServices: Services, @unchecked Sendable {
     }
     /// The routine that goes by these words.
     public func routine(for text: String) -> Routine? {
-        let said = Reflexes.plain(text), bare = Rule(#"^(?:run|start|do|begin) (?:the |my )?|^(?:it's|its) | routine$"#).replace(said, "")
+        let said = Reflexes.plain(text), bare = Rule(#"^(?:run|start|do|begin) (?:the |my )?|^(?:it's|its) | routine$|^(?:ejecuta|inicia|pon|haz|corre) (?:la |el |mi )?| rutina$"#, .caseInsensitive).replace(said, "")
         return lock.withLock { routines.first { [said, bare].contains($0.name) } }
     }
 
@@ -103,22 +103,25 @@ public final class MacServices: Services, @unchecked Sendable {
     public func isPrivate(_ name: String, _ s: Screen?) -> Bool { entry(name, s) != nil }
     /// Gives what to say.
     private func hush(_ step: Step, _ s: Screen?) throws -> String {
-        let name = (step.string("name") ?? "").flat
+        let name = (step.string("name") ?? "").flat, sp = Strings.current.isSpanish
         if step.bool("list") {
             let all = closed.all.map(\.name)
+            if sp {
+                return "Me mantengo al margen de los gestores de contraseñas" + (all.isEmpty ? ". Para añadir una app o un sitio, di «nunca mires» seguido de su nombre." : " y también de " + (all.count > 1 ? all.dropLast().joined(separator: ", ") + " y " : "") + all.last! + ".")
+            }
             return "I stay out of password managers" + (all.isEmpty ? ". To add an app or a site, say “never look at” and its name." : ", and out of " + (all.count > 1 ? all.dropLast().joined(separator: ", ") + " and " : "") + all.last! + ".")
         }
         if step.bool("off") {
-            guard let e = entry(name, s) else { throw Trouble("\(name.json) is not on the list of what is private") }
+            guard let e = entry(name, s) else { throw Trouble(sp ? "«\(name)» no está en la lista de lo privado" : "\(name.json) is not on the list of what is private") }
             remove(shut: e)
-            return "Okay, I look at \(e.name) again."
+            return sp ? "De acuerdo, vuelvo a mirar \(e.name)." : "Okay, I look at \(e.name) again."
         }
         if name.hasPrefix("this") {
-            guard let s else { throw Trouble("there is no window in front") }
-            if let c = s.cover { return "I already stay out of \(c.name)." }
+            guard let s else { throw Trouble(sp ? "no hay ninguna ventana al frente" : "there is no window in front") }
+            if let c = s.cover { return sp ? "Ya me mantengo al margen de \(c.name)." : "I already stay out of \(c.name)." }
             guard s.isBrowser, name != "this app" else { return add(Shut(name: s.app, bundle: s.bundle.isEmpty ? nil : s.bundle)) }
             let site = Shut.site(s.url)
-            guard Shut.isSite(site) else { throw Trouble("I can't see which site this is. Say “never look at” and its name") }
+            guard Shut.isSite(site) else { throw Trouble(sp ? "no veo qué sitio es este. Di «nunca mires» y su nombre" : "I can't see which site this is. Say “never look at” and its name") }
             return add(Shut(name: site))
         }
         return try shut(name)
@@ -130,29 +133,33 @@ public final class MacServices: Services, @unchecked Sendable {
         let site = Shut.site(name)
         if !name.contains(" "), Shut.isSite(site) { return add(Shut(name: site)) }
         // "Chase and Slack" are two, unless something is called that.
-        let parts = Rule(#",? and |, "#, .caseInsensitive).split(name).filter { !Words.clean($0).isEmpty }
+        let sp = Strings.current.isSpanish
+        let parts = Rule(sp ? #",? (?:and|y) |, "# : #",? and |, "#, .caseInsensitive).split(name).filter { !Words.clean($0).isEmpty }
         if parts.count > 1 { return try parts.map { try shut($0) }.joined(separator: " ") }
-        guard w.joined().count > 2, w.count < 6 else { throw Trouble("say the name of an app or a site") }
+        guard w.joined().count > 2, w.count < 6 else { throw Trouble(sp ? "di el nombre de una app o un sitio" : "say the name of an app or a site") }
         return add(Shut(name: name.prefix(1) == name.prefix(1).lowercased() ? name.capital : name))
     }
     private func add(_ e: Shut) -> String {
-        guard !closed.all.contains(where: { $0.id == e.id }) else { return "I already stay out of \(e.name)." }
+        let sp = Strings.current.isSpanish
+        guard !closed.all.contains(where: { $0.id == e.id }) else { return sp ? "Ya me mantengo al margen de \(e.name)." : "I already stay out of \(e.name)." }
         closed.all.append(e); save()
+        if sp { return e.bundle != nil || Shut.isSite(e.name) ? "De acuerdo, desde ahora me mantengo al margen de \(e.name)." : "De acuerdo, desde ahora me mantengo al margen de cada ventana y página con «\(e.name)» en su nombre." }
         return e.bundle != nil ? "Okay, from now on I stay out of \(e.name)." : Shut.isSite(e.name) ? "Okay, from now on I stay out of \(e.name)." : "Okay, from now on I stay out of every window and page with “\(e.name)” in its name."
     }
     public func remove(shut e: Shut) { closed.all.removeAll { $0.id == e.id }; save() }
 
     private func timer(_ step: Step) throws -> String {
+        let sp = Strings.current.isSpanish
         if let c = step.string("cancel") {
-            func name(_ s: String) -> String { let w = Words.joined(s); return w.hasPrefix("to ") ? String(w.dropFirst(3)) : w }          // "to call mom" is the reminder "call mom"
+            func name(_ s: String) -> String { let w = Words.joined(s); return w.hasPrefix("to ") ? String(w.dropFirst(3)) : w.hasPrefix("para ") ? String(w.dropFirst(5)) : w }          // "to call mom" is the reminder "call mom"
             let want = name(c)
-            let all = alarms, same = all.filter { name($0.what) == want }, plain = want.isEmpty || ["timer", "the timer", "it", "that", "reminder", "true", "1"].contains(want)
-            if same.count > 1 { throw Trouble("there are \(same.count) timers called \(c.json)") }
-            guard let a = same.first ?? (all.count == 1 && plain ? all[0] : nil) else { throw Trouble("there is no timer called \(c.json)") }
+            let all = alarms, same = all.filter { name($0.what) == want }, plain = want.isEmpty || ["timer", "the timer", "it", "that", "reminder", "true", "1", "temporizador", "el temporizador", "alarma", "eso", "eso mismo"].contains(want)
+            if same.count > 1 { throw Trouble(sp ? "hay \(same.count) temporizadores llamados \(c.json)" : "there are \(same.count) timers called \(c.json)") }
+            guard let a = same.first ?? (all.count == 1 && plain ? all[0] : nil) else { throw Trouble(sp ? "no hay ningún temporizador llamado \(c.json)" : "there is no timer called \(c.json)") }
             remove(alarm: a.id); keep { [weak self] in self?.lock.withLock { self?.alarms.append(a); self?.alarms.sort { $0.at < $1.at } }; self?.save() }
             return ""
         }
-        guard let m = step.double("seconds").map({ $0 / 60 }) ?? step.double("minutes"), m > 0, m <= 60 * 24 * 30 else { throw Trouble("a timer needs a number of minutes") }
+        guard let m = step.double("seconds").map({ $0 / 60 }) ?? step.double("minutes"), m > 0, m <= 60 * 24 * 30 else { throw Trouble(sp ? "un temporizador necesita un número de minutos" : "a timer needs a number of minutes") }
         let a = Alarm(at: Date().addingTimeInterval(m * 60), what: (step.string("for") ?? "").flat.cut(80))
         lock.withLock { alarms.append(a); alarms.sort { $0.at < $1.at } }
         save(); keep { [weak self] in self?.remove(alarm: a.id) }
@@ -376,10 +383,17 @@ public final class MacServices: Services, @unchecked Sendable {
 
     /// The key only switches between playing and not. Pausing what is silent would start it, and playing what plays would stop it.
     static func leftAlone(_ act: String, _ sounding: Bool?) -> String? {
+        if Strings.current.isSpanish {
+            switch (act, sounding) {
+            case ("pause", false): return "no se está reproduciendo nada"
+            case ("play", true): return "otra app ya tiene sonido activado. No sé si es tu música, así que lo dejé como estaba"
+            default: return nil
+            }
+        }
         switch (act, sounding) {
-        case ("pause", false): "nothing is playing"
-        case ("play", true): "another app has its sound on already. I can't tell whether that is your music, so I left it alone"
-        default: nil
+        case ("pause", false): return "nothing is playing"
+        case ("play", true): return "another app has its sound on already. I can't tell whether that is your music, so I left it alone"
+        default: return nil
         }
     }
     /// Does any other program make a sound right now? Nothing if macOS does not say.

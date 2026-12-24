@@ -22,42 +22,58 @@ struct SettingsPage: View {
     @Bindable var terp: Assistant
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var voices: [AVSpeechSynthesisVoice] = []
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     var body: some View {
-        Page(title: "Settings") {
-            Heading(text: "Brain").padding(.top, -26)
-            BrainPicker(terp: terp)
-            Heading(text: "Talking")
+        Page(title: s.settings) {
+            Heading(text: s.languageTitle).padding(.top, -26)
             Block {
-                Line(title: "Shortcut", about: terp.shortcutTaken ? "Another app uses this one. Choose a different one." : "Works in every app. Tap to talk, or hold it while you speak.") {
-                    Picker("Shortcut", selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
+                Line(title: s.languageTitle, about: s.languageAbout) {
+                    Picker(s.languageTitle, selection: $terp.prefs.locale) {
+                        Text("Español (Chile)").tag("es-CL")
+                        Text("Español (España)").tag("es-ES")
+                        Text("English (US)").tag("en-US")
+                    }.labelsHidden().fixedSize().accessibilityLabel(s.languageTitle)
                 }
-                Line(title: "Answer out loud", about: "The speaker button on the bar does the same.") { Toggle("Answer out loud", isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
+                if let w = terp.speechWarning { Text(w).font(.system(size: 12.5)).foregroundStyle(Look.amber).padding(.horizontal, 2) }
+            }
+            Heading(text: s.brainHeading)
+            BrainPicker(terp: terp)
+            Heading(text: s.talkingHeading)
+            Block {
+                Line(title: s.shortcutTitle, about: terp.shortcutTaken ? s.shortcutTakenAbout : s.shortcutAbout) {
+                    Picker(s.shortcutTitle, selection: $terp.prefs.shortcut) { ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0].name).tag($0) } }.labelsHidden().fixedSize()
+                }
+                Line(title: s.answerOutLoud, about: s.speakerButtonAbout) { Toggle(s.answerOutLoud, isOn: $terp.prefs.speaks).labelsHidden().toggleStyle(Switch()) }
                 if terp.prefs.speaks {
-                    Line(title: "Voice", about: "Better ones are free in System Settings, Accessibility, Spoken Content.") {
-                        Picker("Voice", selection: Binding(get: { Voice.best(terp.prefs.voice)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
-                            ForEach(voices, id: \.identifier) { Text($0.name).tag($0.identifier) }
+                    Line(title: s.voiceTitle, about: s.voiceAbout) {
+                        Picker(s.voiceTitle, selection: Binding(get: { Voice.best(terp.prefs.voice, locale: terp.prefs.locale)?.identifier ?? "" }, set: { terp.prefs.voice = $0; terp.sample($0) })) {
+                            ForEach(voices, id: \.identifier) { Text($0.name + " (" + $0.language + ")").tag($0.identifier) }
                         }.labelsHidden().fixedSize()
                     }
                 }
             }
-            Heading(text: "On screen")
+            Heading(text: s.onScreenHeading)
             Block {
-                Line(title: "Show what Terp presses", about: "A pointer of its own glides to each control. Your mouse stays where it is.") { Toggle("Show what Terp presses", isOn: $terp.prefs.pointer).labelsHidden().toggleStyle(Switch()) }
-                Line(title: "Keep the bar on screen", about: "Otherwise it shows up when you talk.") { Toggle("Keep the bar on screen", isOn: $terp.prefs.bar).labelsHidden().toggleStyle(Switch()) }
-                Line(title: "Place of the bar", about: terp.prefs.spot == nil ? "Drag the bar anywhere on the screen. It stays there." : "Where you dragged it.") { if terp.prefs.spot != nil { Button("Put it back") { terp.prefs.spot = nil }.buttonStyle(Pill()) } }
-                Line(title: "Show in recordings", about: "Off asks macOS to leave the bar and the pointer out of screen shares and recordings. Newer versions of macOS may show them all the same, so try it before you rely on it.") { Toggle("Show in recordings", isOn: $terp.prefs.recorded).labelsHidden().toggleStyle(Switch()) }
-                Line(title: "Open at login") {
-                    Toggle("Open at login", isOn: Binding(get: { login }, set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister(); login = SMAppService.mainApp.status == .enabled; if on, SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() } })).labelsHidden().toggleStyle(Switch())
+                Line(title: s.showPressesTitle, about: s.showPressesAbout) { Toggle(s.showPressesTitle, isOn: $terp.prefs.pointer).labelsHidden().toggleStyle(Switch()) }
+                Line(title: s.keepBarTitle, about: s.keepBarAbout) { Toggle(s.keepBarTitle, isOn: $terp.prefs.bar).labelsHidden().toggleStyle(Switch()) }
+                Line(title: s.placeOfBarTitle, about: terp.prefs.spot == nil ? s.placeOfBarAbout : s.whereDragged) { if terp.prefs.spot != nil { Button(s.putItBack) { terp.prefs.spot = nil }.buttonStyle(Pill()) } }
+                Line(title: s.showInRecordings, about: s.showInRecordingsAbout) { Toggle(s.showInRecordings, isOn: $terp.prefs.recorded).labelsHidden().toggleStyle(Switch()) }
+                Line(title: s.openAtLogin) {
+                    Toggle(s.openAtLogin, isOn: Binding(get: { login }, set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister(); login = SMAppService.mainApp.status == .enabled; if on, SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() } })).labelsHidden().toggleStyle(Switch())
                 }
             }
-            Heading(text: "What Terp may do")
+            Heading(text: s.whatTerpMayDo)
             Permissions(terp: terp, all: true)
-            Heading(text: "Never look at")
+            Heading(text: s.neverLook)
             Privates(terp: terp)
-            Text("Terp asks before it sends, posts, deletes, buys or allows something, and before it types into a terminal. That is decided by its code, not by a model, and it can't be turned off.")
+            Text(s.securityNote)
                 .font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(3).padding(.top, 14).padding(.horizontal, 2)
         }
-        .onAppear { voices = Voice.all; terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+        .onAppear { voices = Voice.all(for: terp.prefs.locale); terp.permits.look(); login = SMAppService.mainApp.status == .enabled }
+        .onChange(of: terp.prefs.locale) { _, _ in
+            voices = Voice.all(for: terp.prefs.locale)
+            if let v = Voice.best("", locale: terp.prefs.locale) { terp.prefs.voice = v.identifier }
+        }
     }
 }
 
@@ -66,20 +82,21 @@ struct Privates: View {
     var terp: Assistant
     @State private var name = ""
     @State private var wrong: String?
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     private func add() { guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }; wrong = terp.neverLook(at: name); if wrong == nil { name = "" } }
     var body: some View {
         Block {
-            ForEach(terp.privates) { s in
-                Line(title: s.name, about: s.bundle != nil ? "The app" + (s.bundle!.hasPrefix("com.apple.") ? "" : " and its site") : s.name.contains(".") ? "This site" : "Every window and page with this in its name") {
-                    Button("Allow again") { terp.look(at: s) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("Look at \(s.name) again")
+            ForEach(terp.privates) { shut in
+                Line(title: shut.name, about: shut.bundle != nil ? s.theApp + (shut.bundle!.hasPrefix("com.apple.") ? "" : s.andItsSite) : shut.name.contains(".") ? s.thisSite : s.everyWindowNamed) {
+                    Button(s.allowAgain) { terp.look(at: shut) }.buttonStyle(Pill(tall: 30)).accessibilityLabel("\(s.allowAgain): \(shut.name)")
                 }
             }
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
-                    Box(text: $name, hint: "An app, a site or a name").accessibilityLabel("An app, a site or a name to stay out of").onSubmit(add)
-                    Button("Add", action: add).buttonStyle(Pill()).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Box(text: $name, hint: s.isSpanish ? "Una app, un sitio o un nombre" : "An app, a site or a name").accessibilityLabel(s.neverLook).onSubmit(add)
+                    Button(s.isSpanish ? "Añadir" : "Add", action: add).buttonStyle(Pill()).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                Text(wrong ?? "Or say “never look at Chase”. Terp then reads, pictures and presses nothing there. Password managers are always left alone, also their pages in a browser.").font(.system(size: 13)).foregroundStyle(wrong == nil ? Look.dim : Look.red).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Text(wrong ?? (s.isSpanish ? "O di «nunca mires Chase». Terp no lee, fotografía ni pulsa nada ahí. Los gestores de contraseñas siempre quedan fuera, también sus páginas en el navegador." : "Or say “never look at Chase”. Terp then reads, pictures and presses nothing there. Password managers are always left alone, also their pages in a browser.")).font(.system(size: 13)).foregroundStyle(wrong == nil ? Look.dim : Look.red).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -88,27 +105,29 @@ struct Privates: View {
 struct Permissions: View {
     @Bindable var terp: Assistant
     var all = false
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     var body: some View {
         Block {
-            row("Accessibility", "To read the buttons and text of the window in front, and press them.", terp.permits.hands) { terp.permits.askHands() }
-            row("Microphone", "Open only while you talk to Terp. Speech becomes text on this Mac.", terp.permits.mic) { terp.permits.askMic() }
+            row(s.accessibilityTitle, s.accessibilityAbout, terp.permits.hands) { terp.permits.askHands() }
+            row(s.microphoneTitle, s.microphoneAbout, terp.permits.mic) { terp.permits.askMic() }
             if all {
-                Line(title: "Pictures of windows", about: terp.prefs.brain == .apple ? "For games, drawings and apps without readable buttons. The brain on this Mac gets only the words in them." : "For games, drawings and apps without readable buttons. The picture goes to the brain you chose.") {
-                    if terp.prefs.pictures && !terp.permits.picture { Button("Allow") { terp.permits.askPicture() }.buttonStyle(Pill()) }
-                    Toggle("Pictures of windows", isOn: $terp.prefs.pictures).labelsHidden().toggleStyle(Switch())
+                Line(title: s.picturesTitle, about: terp.prefs.brain == .apple ? s.picturesAboutApple : s.picturesAboutOther) {
+                    if terp.prefs.pictures && !terp.permits.picture { Button(s.allow) { terp.permits.askPicture() }.buttonStyle(Pill()) }
+                    Toggle(s.picturesTitle, isOn: $terp.prefs.pictures).labelsHidden().toggleStyle(Switch())
                 }
             }
         }
     }
     private func row(_ t: String, _ about: String, _ on: Bool, _ ask: @escaping () -> Void) -> some View {
         Line(title: t, about: about) {
-            if on { Label("Allowed", systemImage: "checkmark").font(.system(size: 13.5, weight: .medium)).foregroundStyle(Look.lime).frame(height: 34) } else { Button("Allow", action: ask).buttonStyle(Pill(kind: .main)) }
+            if on { Label(s.allowed, systemImage: "checkmark").font(.system(size: 13.5, weight: .medium)).foregroundStyle(Look.lime).frame(height: 34) } else { Button(s.allow, action: ask).buttonStyle(Pill(kind: .main)) }
         }
     }
 }
 
 struct BrainPicker: View {
     @Bindable var terp: Assistant
+    private var s: Strings { Strings(locale: terp.prefs.locale) }
     var short = false
     @State private var offered: [String] = []
     @State private var key = ""
@@ -150,7 +169,7 @@ struct BrainPicker: View {
             HStack(alignment: .top, spacing: 13) {
                 ZStack { Circle().strokeBorder(on ? Look.lime : Look.off, lineWidth: 1.5); if on { Circle().fill(Look.lime).padding(4.5) } }.frame(width: 18, height: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) { Text(k.title).font(.system(size: 15, weight: .medium)); if k.staysHere { Label("Private", systemImage: "lock.fill").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Look.lime) } }
+                    HStack(spacing: 8) { Text(k.title).font(.system(size: 15, weight: .medium)); if k.staysHere { Label(s.privateBadge, systemImage: "lock.fill").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Look.lime) } }
                     Text(no ?? k.about).font(.system(size: 13)).foregroundStyle(Look.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)

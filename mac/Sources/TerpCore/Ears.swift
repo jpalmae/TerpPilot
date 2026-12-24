@@ -47,7 +47,7 @@ public final class Levels: @unchecked Sendable {
     }
 }
 
-/// Hears English on this Mac. No sound leaves it. The microphone is open between `start` and `stop`, and never otherwise.
+/// Escucha en el idioma configurado (español es-CL / es-ES / es, o inglés) en este Mac. No sound leaves it. The microphone is open between `start` and `stop`, and never otherwise.
 public final class Ears: @unchecked Sendable {
     public let levels = Levels()
     /// Everything heard since the last `cut`, again and again while it grows.
@@ -55,6 +55,8 @@ public final class Ears: @unchecked Sendable {
     public var heard: @Sendable (String, Int) -> Void = { _, _ in }
     public var age: Int { lock.withLock { cuts } }
     public var broke: @Sendable (String) -> Void = { _ in }
+    /// Aviso no fatal para mostrar en UI o registrar (por ejemplo, modelo on-device de respaldo).
+    public var warning: @Sendable (String) -> Void = { _ in }
 
     private let lock = NSLock(), converting = NSLock()
     private var engine: AVAudioEngine?, analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?, reader: Task<Void, Never>?
@@ -64,25 +66,85 @@ public final class Ears: @unchecked Sendable {
     private var line: Task<Void, Never>?, watch: NSObjectProtocol?, hints: [String] = []
     public var muted: Bool { get { lock.withLock { _muted } } set { lock.withLock { _muted = newValue }; if newValue { levels.rest() } } }
 
-    public init() {}
+    private var _localeId = "en-US"
+    public var localeIdentifier: String {
+        get { lock.withLock { _localeId } }
+        set { lock.withLock { _localeId = Strings.normalizeLocale(newValue) } }
+    }
+
+    public init(localeIdentifier: String = "en-US") { _localeId = Strings.normalizeLocale(localeIdentifier) }
+
+    /// Idiomas de respaldo ordenados para un identificador pedido: es-CL -> es-ES -> es; es-ES -> es-CL -> es.
+    static func candidates(for identifier: String) -> [String] {
+        let wanted = identifier.replacingOccurrences(of: "_", with: "-")
+        if TerpLanguage.of(wanted) == .spanish {
+            if wanted.lowercased().hasPrefix("es-es") { return [wanted, "es-ES", "es-CL", "es"] }
+            if wanted.lowercased() == "es" { return ["es-CL", "es-ES", "es"] }
+            return [wanted, "es-CL", "es-ES", "es"]
+        }
+        return [wanted, "en-US", "en"]
+    }
+
+    public static func locale(for identifier: String) async -> Locale? {
+        for c in candidates(for: identifier) {
+            if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: c)) { return l }
+        }
+        return nil
+    }
 
     public static func locale() async -> Locale? {
-        let mine = Locale.current.language.languageCode?.identifier == "en" ? Locale.current : Locale(identifier: "en_US")
-        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: mine) { return l }
+        let mine = Locale.current.language.languageCode?.identifier == "en" ? Locale.current.identifier : "en-US"
+        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: mine)) { return l }
         return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US"))
     }
 
+    /// Resuelve el mejor locale on-device y el aviso de respaldo si tuvo que cambiar de variante o de idioma.
+    static func resolveLocale(for identifier: String) async -> (locale: Locale, warning: String?)? {
+        let wanted = identifier.replacingOccurrences(of: "_", with: "-"), s = Strings(locale: wanted)
+        let wantedPrimary = wanted.lowercased().hasPrefix("es") ? (wanted.lowercased() == "es" ? "es" : wanted) : wanted
+        for (i, c) in candidates(for: wanted).enumerated() {
+            if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: c)) {
+                // Pedir "es-CL" y que macOS devuelva equivalente "es-ES" ya cuenta como fallback.
+                let usedId = l.identifier.replacingOccurrences(of: "_", with: "-")
+                let changedLanguage = TerpLanguage.of(usedId) != TerpLanguage.of(wanted)
+                let changedVariant = i > 0 || (TerpLanguage.of(wanted) == .spanish && !usedId.lowercased().hasPrefix(wantedPrimary.lowercased()) && wantedPrimary.lowercased() != "es")
+                let warn = (changedLanguage || changedVariant) ? s.speechFallbackWarning(wanted, l.identifier) : nil
+                return (l, warn)
+            }
+        }
+        // Ni español ni nada del candidato: intenta inglés de respaldo sin crashear.
+        for c in ["en-US", "en"] {
+            if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: c)) {
+                return (l, s.speechFallbackWarning(wanted, l.identifier))
+            }
+        }
+        return nil
+    }
+
     /// Makes sure the speech model is on this Mac. macOS downloads it once.
-    public static func prepare() async throws {
-        guard SpeechTranscriber.isAvailable, let l = await locale() else { throw Down("This Mac cannot turn speech into text by itself. You can still type.") }
+    public static func prepare() async throws { try await prepare(locale: "en-US") }
+
+    public static func prepare(locale: String) async throws {
+        guard SpeechTranscriber.isAvailable else { throw Down(Strings(locale: locale).earsNotAvailable) }
+        guard let (l, warn) = await resolveLocale(for: locale) else { throw Down(Strings(locale: locale).speechLocaleUnavailable(locale)) }
+        if let warn { NSLog("TerpPilot STT warning: %@", warn); FileHandle.standardError.write(Data(("TerpPilot STT warning: " + warn + "\n").utf8)) }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
         if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
     }
 
     private func listen() async throws -> AVAudioFormat {
-        try await Self.prepare()
-        guard let l = await Self.locale() else { throw Down("English speech is not available on this Mac.") }
+        let wanted = lock.withLock { _localeId }, s = Strings(locale: wanted)
+        guard SpeechTranscriber.isAvailable, let (l, warnMsg) = await Self.resolveLocale(for: wanted) else {
+            throw Down(s.speechLocaleUnavailable(wanted))
+        }
+        if let warnMsg {
+            NSLog("TerpPilot STT warning: %@", warnMsg)
+            FileHandle.standardError.write(Data(("TerpPilot STT warning: " + warnMsg + "\n").utf8))
+            warning(warnMsg)
+        }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+        // Asegura el modelo on-device para ese locale concreto (descarga una sola vez si hace falta).
+        if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
         let a = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw Down("The speech model did not load.") }
         try? await a.setContext(Self.context(lock.withLock { hints }))
@@ -91,7 +153,7 @@ public final class Ears: @unchecked Sendable {
         lock.withLock { analyzer = a; feed = put; format = f; kept = []; seen = []; from = .zero; hard = .zero; clock = .zero; told = .zero }
         reader = Task { [weak self] in
             do { for try await r in t.results { self?.got(String(r.text.characters), r.range, r.isFinal) } }
-            catch is CancellationError {} catch { self?.broke("I stopped hearing you. Try again.") }
+            catch is CancellationError {} catch { if let self { self.broke(Strings(locale: self.localeIdentifier).earsStoppedHearing) } }
         }
         try await a.start(inputSequence: stream)
         return f
@@ -196,7 +258,7 @@ public final class Ears: @unchecked Sendable {
 
     private func start() async throws {
         await end()
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Down("Allow the microphone in System Settings, Privacy & Security, then try again.") }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Down(Strings(locale: localeIdentifier).micPermission) }
         _ = try await listen()
         let e = AVAudioEngine()
         engine = e
@@ -213,15 +275,15 @@ public final class Ears: @unchecked Sendable {
                 if (try? self.tap(e)) != nil { return }
             }
             await self.end()
-            self.broke("The microphone went away. Press the key to try again.")
+            self.broke(Strings(locale: self.localeIdentifier).micGone)
         }
     }
     private func tap(_ e: AVAudioEngine) throws {
         let i = e.inputNode, f = i.outputFormat(forBus: 0)
-        guard f.sampleRate > 0, f.channelCount > 0 else { throw Down("No microphone found. Plug one in, then try again.") }
+        guard f.sampleRate > 0, f.channelCount > 0 else { throw Down(Strings(locale: localeIdentifier).noMic) }
         i.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] b, _ in self?.take(b) }        // nil: whatever the microphone gives at that moment
         e.prepare()
-        do { try e.start() } catch { i.removeTap(onBus: 0); throw Down("The microphone could not be opened.") }
+        do { try e.start() } catch { i.removeTap(onBus: 0); throw Down(Strings(locale: localeIdentifier).micOpenFailed) }
     }
 
     /// The same path with a recording instead of the microphone, at real speed. For tests.

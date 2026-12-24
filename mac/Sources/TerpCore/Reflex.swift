@@ -32,13 +32,13 @@ public enum Reflex: Equatable {
 }
 
 public enum Reflexes {
-    private static let start = Rule(#"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|thanks|thank you|gotcha|got it|sorry|my bad|no|yeah|yep|yes|can you|could you|would you|will you|i want you to|i need you to|i want to|let's|lets|go ahead and|try to|try and) )+"#)
-    private static let end = Rule(#"(?: (?:please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|on (?:the|this|that) (?:page|screen|site|website)|(?:in|on) (?:the|my|that) (?:\w+ )?tab|(?:in|on|from|using|with) (?:google )?(?:chrome|safari)|(?:in|on|from|using) (?:the|my) browser|on here|right there|over there|there|up there))+$"#)
-    private static let verb = #"(?:open|go|close|click|play|search|scroll|switch|turn|pause|show|move|drag|put|bring|refresh|reload)"#
-    private static let again = Rule("^(" + verb + #")\b(?: (?!and\b|then\b|but\b)[\w']+){0,3}? (?=\1\b(?! (?:box|bar|field)\b))"#)      // "go to the, um, go to the YouTube tab": started over
+    private static let start = Rule(#"^(?:(?:hey|hi|okay|ok|alright|all right|cool|perfect|nice|great|now|and|then|so|yo|please|terp ?pilot|terp|just|also|here|man|bro|dude|actually|uh|um|uhm|er|hmm|oh|well|thanks|thank you|gotcha|got it|sorry|my bad|no|yeah|yep|yes|can you|could you|would you|will you|i want you to|i need you to|i want to|let's|lets|go ahead and|try to|try and|hola|buenas|buenos dias|oye|escucha|mira|por favor|podrias|puedes|podria|quiero que|necesito que|vamos|anda|bueno|vale|entonces|tambien|eh) )+"#)
+    private static let end = Rule(#"(?: (?:please|too|as well|for me|now|right now|real quick|quickly|thanks|thank you|bro|man|dude|terp ?pilot|terp|on (?:the|this|that) (?:page|screen|site|website)|(?:in|on) (?:the|my|that) (?:\w+ )?tab|(?:in|on|from|using|with) (?:google )?(?:chrome|safari)|(?:in|on|from|using) (?:the|my) browser|on here|right there|over there|there|up there|por favor|para mi|ahorita|rapido|gracias|muchas gracias|en (?:esta|la) (?:pagina|pantalla)|en este sitio))+$"#)
+    private static let verb = #"(?:open|go|close|click|play|search|scroll|switch|turn|pause|show|move|drag|put|bring|refresh|reload|abre|abrir|cierra|cerrar|busca|baja|sube|muestra|clic|presiona)"#
+    private static let again = Rule("^(" + verb + #")\b(?: (?!and\b|then\b|but\b|y\b|pero\b)[\w']+){0,3}? (?=\1\b(?! (?:box|bar|field|caja|barra)\b))"#)      // "go to the, um, go to the YouTube tab": started over
     private static let misheard = Rule(#"\bvolume (?:but|too|two) (?=\w)"#)
 
-    private static let thanks = Rule(#"(?: (?:please|for me|now|right now|real quick|quickly|thanks|thank you|terp ?pilot|terp))+$"#)
+    private static let thanks = Rule(#"(?: (?:please|for me|now|right now|real quick|quickly|thanks|thank you|terp ?pilot|terp|por favor|gracias|para mi))+$"#)
     /// Without the politeness, but still with where: "on this page" is no politeness.
     static func civil(_ text: String) -> String { thanks.replace(start.replace(Words.joined(text), ""), "") }
 
@@ -57,9 +57,9 @@ public enum Reflexes {
 
     // MARK: fixed phrases
 
-    private static let song = #"(?: (?:it|this|that|the (?:music|song|video|track|stream|podcast|movie|show)|my music|music|(?:this|that) (?:song|video|stream)))?"#
-    private static let it = #"(?: (?:it|this|that|the window|this window))?"#
-    private static let bit = #"(?: (?:a (?:little|bit)(?: more)?|a little bit(?: more)?|some more|more|again|further))?"#
+    private static let song = #"(?: (?:it|this|that|the (?:music|song|video|track|stream|podcast|movie|show)|my music|music|(?:this|that) (?:song|video|stream)|musica|la musica|el video|la cancion|el audio|reproduccion))?"#
+    private static let it = #"(?: (?:it|this|that|the window|this window|esto|eso|la ventana|esta ventana))?"#
+    private static let bit = #"(?: (?:a (?:little|bit)(?: more)?|a little bit(?: more)?|some more|more|again|further|un poco(?: mas)?|mas|otra vez))?"#
     private static let loudness = #"(?:it|that|this|(?:the |my )?(?:(?:mac|computer|system) )?(?:volume|music|sound|video))"#
 
     private static let fixed: [(Rule, Reflex)] = [
@@ -90,6 +90,39 @@ public enum Reflexes {
         (#"(?:erase|clear|delete|remove|scratch)(?: all)?(?: of)? (?:the text|that text|what (?:you|i)(?: just)? (?:wrote|typed|said))"#, .erase),
         (#"undo(?: (?:it|that|this|everything|all of (?:it|that)))?(?: again)?|take (?:it|that) back|put (?:it|them|that|everything) back(?: (?:the way|how) (?:it was|they were))?"#, .step(["do": "undo"])),
         (#"(?:clear|remove|erase|get rid of|hide) (?:the )?(?:marks?|circles?|drawings?|arrows?|numbers|hints|labels)|clear (?:it|that|the screen)"#, .unmark),
+        // Español (se comparan sobre `plain`, sin tildes y en minúsculas)
+        (#"(?:(?:ir|ve|vete) )?atras(?: (?:una |la )?pagina)?|volver(?: atras)?|regresar|pagina anterior"#, .page("back")),
+        (#"(?:(?:ir|ve) )?adelante(?: (?:una )?pagina)?|avanzar(?: (?:una )?pagina)?"#, .page("forward")),
+        (#"(?:recargar|recarga|actualizar|actualiza|refrescar|refresca)(?: (?:la |esta |esa )?(?:pagina|pestana|ventana))?"#, .page("reload")),
+        (#"(?:baja|bajar|desplaza(?:te)?|desplazar)(?: (?:hacia )?abajo| (?:la )?pagina)?"# + bit + "|ir abajo" + bit, .scroll("down")),
+        (#"(?:sube|subir)(?: (?:hacia )?arriba| la pagina)?"# + bit + "|desplaza(?:te)? hacia arriba" + bit + "|ir arriba" + bit, .scroll("up")),
+        (#"(?:(?:ir|ve|sube) )?(?:al |hacia el )?(?:inicio|principio|tope)(?: de (?:la|esta) pagina)?|arriba del todo"#, .scroll("top")),
+        (#"(?:(?:ir|ve|baja) )?(?:al )?final(?: de (?:la|esta) pagina)?|abajo del todo"#, .scroll("bottom")),
+        (#"siguiente(?: (?:resultado|pagina))?|el siguiente"#, .scroll("down")),
+        (#"siguiente (?:cancion|tema|pista)|(?:cancion|tema|pista) siguiente"#, pc("next")),
+        (#"(?:cancion|tema|pista) anterior"#, pc("previous")),
+        ("(?:pausa|pausar)" + song, pc("pause")),
+        ("(?:reanuda|reanudar|reproduce|reproducir|reproduzca)" + song + "|pon(?:er)? (?:la )?musica", pc("play")),
+        (#"(?:silencio|silenciar|mutear|mutea)(?: (?:el )?(?:sonido|volumen|audio))?|pon(?:er)? en silencio"#, pc("mute")),
+        (#"(?:quita(?:r)? el silencio|desmutear|activar (?:el )?sonido|reactivar (?:el )?sonido)"#, pc("unmute")),
+        ("(?:sube(?:r)? el volumen|subir volumen|volumen mas alto|mas alto)" + bit, pc("louder")),
+        ("(?:baja(?:r)? el volumen|bajar volumen|volumen mas bajo|mas bajo)" + bit, pc("quieter")),
+        ("(?:minimiza|minimizar)" + it, pc("minimize")),
+        ("(?:maximiza|maximizar)" + it, pc("maximize")),
+        (#"(?:pantalla completa|pon(?:lo)? en pantalla completa|poner en pantalla completa|modo pantalla completa)"#, pc("full screen")),
+        (#"(?:sal(?:ir)? de pantalla completa|quita(?:r)? pantalla completa|salir del modo pantalla completa)"#, pc("leave full screen")),
+        (#"(?:cierra|cerrar) (?:esta |esa |la )?pestana"#, pc("close tab")),
+        (#"(?:cierra(?:lo|la)?|cerrar)(?: (?:esto|eso|la ventana|esta ventana|la aplicacion|la app))?"#, pc("close")),
+        (#"(?:(?:siguiente|proxima) pestana|pestana siguiente|ir a la siguiente pestana)"#, pc("next tab")),
+        (#"(?:pestana anterior|pestana previa|ir a la pestana anterior)"#, pc("previous tab")),
+        (#"(?:nueva pestana|abre (?:una )?pestana(?: nueva)?|abrir (?:una )?pestana(?: nueva)?)"#, pc("new tab")),
+        (#"(?:(?:activa|activar|enciende|pon|poner) (?:el )?)?modo oscuro(?: on)?"#, pc("dark mode")),
+        (#"(?:(?:activa|activar|enciende|pon|poner) (?:el )?)?modo (?:claro|luminoso)|(?:desactiva|apaga|quita) (?:el )?modo oscuro|modo oscuro off"#, pc("light mode")),
+        (#"(?:(?:haz|hacer|saca|sacar|toma|tomar) (?:una )?)?captura(?: de pantalla)?"#, pc("screenshot")),
+        (#"(?:bloquea|bloquear)(?: (?:la|el)) (?:pantalla|mac|computador|computadora)"#, pc("lock")),
+        (#"(?:borra|borrar|limpia) (?:el texto|todo el texto|lo que escribiste|lo que escribi)"#, .erase),
+        (#"(?:deshacer|deshaz(?: eso|lo| eso ultimo|lo hecho)?|deshagamos|revierte(?: eso)?|revertir|ponlo de vuelta|ponla de vuelta|ponerlo de vuelta|vuelve a ponerlo)"#, .step(["do": "undo"])),
+        (#"(?:limpia|borra|quita)(?: los| las| el| la)? (?:numeros|marcas|circulos|etiquetas)"#, .unmark),
     ].map { (Rule($0.0), $0.1) }
 
     private static func pc(_ act: String) -> Reflex { .step(["do": "pc", "act": act]) }
@@ -97,84 +130,106 @@ public enum Reflexes {
     // MARK: numbers
 
     private static let small: [String: Int] = Dictionary(uniqueKeysWithValues: "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(separator: " ").enumerated().map { (String($1), $0) })
+        .merging(spanishUnits) { a, _ in a }
     private static let tens: [String: Int] = Dictionary(uniqueKeysWithValues: "twenty thirty forty fifty sixty seventy eighty ninety".split(separator: " ").enumerated().map { (String($1), 10 * ($0 + 2)) })
+        .merging(spanishTens) { a, _ in a }
+    private static let spanishUnits: [String: Int] = [
+        "cero": 0, "uno": 1, "una": 1, "un": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+        "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19,
+        "veinte": 20, "veintiuno": 21, "veintiuna": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24, "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28, "veintinueve": 29,
+    ]
+    private static let spanishTens: [String: Int] = ["treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90]
 
-    /// "Forty seven", "47", "half", "max": 0 to 100, or nothing.
+    /// "Forty seven", "47", "half", "max", "cuarenta y siete", "mitad", "cien": 0 to 100, or nothing.
     public static func number(_ text: String) -> Int? {
-        if ["max", "full", "a hundred", "one hundred", "hundred"].contains(text) { return 100 }
-        if ["half", "halfway"].contains(text) { return 50 }
+        let text = Words.joined(text)
+        if ["max", "full", "a hundred", "one hundred", "hundred", "cien", "ciento", "maximo", "maxima"].contains(text) { return 100 }
+        if ["half", "halfway", "mitad"].contains(text) { return 50 }
         let p = text.split(separator: " ").map(String.init)
         var n: Int?
         if p.count == 1 { n = Int(p[0]) ?? small[p[0]] ?? tens[p[0]] }
         else if p.count == 2, let t = tens[p[0]], let s = small[p[1]], (1...9).contains(s) { n = t + s }
+        else if p.count == 3, p[1] == "y", let t = spanishTens[p[0]], let s = spanishUnits[p[2]], (1...9).contains(s) { n = t + s }
         return n.flatMap { (0...100).contains($0) ? $0 : nil }
     }
 
-    private static let level = Rule(#"(?:(?:set|turn|put) )?(?:the |my )?(?:(?:whole |entire )?(?:mac|computer|system)(?:'s|s)? )?(?:volume|sound) (?:up |down |back )?(?:to |at )?([a-z0-9 ]+?)(?: percent)?|turn (?:it|that|this|the (?:volume|sound|music|video|song|stream)) (?:up |down |back )?(?:to |at )([a-z0-9 ]+?)(?: percent)?"#)
+    private static let level = Rule(#"(?:(?:set|turn|put) )?(?:the |my )?(?:(?:whole |entire )?(?:mac|computer|system)(?:'s|s)? )?(?:volume|sound) (?:up |down |back )?(?:to |at )?([a-z0-9 ]+?)(?: percent)?|turn (?:it|that|this|the (?:volume|sound|music|video|song|stream)) (?:up |down |back )?(?:to |at )([a-z0-9 ]+?)(?: percent)?|(?:(?:pon|poner|sube|subir|baja|bajar|ajusta|ajustar|coloca) )?(?:el |la )?(?:volumen|sonido) (?:a |al |en |hasta )?([a-z0-9 ]+?)(?: por ?ciento)?"#)
 
     // MARK: timers
 
-    private static let span = #"(?:[\w.]+(?: [\w.]+)? and a half (?:hours?|minutes?|mins?)|(?:half an|an?|[\d.]+|\w+(?: \w+)?) (?:hours?|minutes?|mins?|seconds?|secs?)(?: and a half)?)"#
-    static let spans = "(\(span)(?:(?: and)? \(span)){0,2})"
-    private static let oneSpan = Rule(span), allSpans = Rule(spans), dashed = Rule(#"(?<=\w)-(?=(?:hour|minute|min|second|sec))"#)
+    private static let span = #"(?:[\w.]+(?: [\w.]+)? (?:and a half|y media) (?:hours?|horas?|minutes?|minutos?|mins?|seconds?|segundos?)|(?:(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y \w+|half an|an?|un|una|media|[\d.]+|\w+(?: \w+)?) (?:hours?|horas?|minutes?|minutos?|mins?|seconds?|segundos?|secs?)(?: and a half| y media)?)"#
+    static let spans = "(\(span)(?:(?: and| y)? \(span)){0,2})"
+    private static let oneSpan = Rule(span), allSpans = Rule(spans), dashed = Rule(#"(?<=\w)-(?=(?:hour|minute|min|second|sec|hora|minuto|segundo))"#)
     private static let begin = "(?:(?:set|start|make|put on|give me|add|create) )?(?:me )?", named = "(?: (?:for|called|named|labeled) (?:the |my |an? )?(.+))?"
+    private static let namedEs = "(?: (?:para|de|llamado|llamada|con nombre) (?:el |la |un |una )?(.+))?"
     /// Each with the time, and before or after it what it is for.
     private static let clocks = [
         begin + "(?:(?:an?|another|the|my) )?(?:([a-z]+(?: [a-z]+)?) )?timer (?:for|of|to) " + spans + named,
         begin + "(?:(?:an?|another) )?" + spans + " timer" + named,
         begin + "(?:(?:an?|another) )?timer " + spans + named,
         "remind me in " + spans + " ((?:to|about|that) .+)", "remind me ((?:to|about) .+) in " + spans,
+        // Español: spans es un grupo de captura y namedEs / motivo agregan a lo sumo uno más
+        "(?:pon|ponme|poner|configura|configurar|crea|crear|programa|programar|inicia|iniciar|dame)(?: me)? (?:(?:un|una|otro|otra|el|la) )?(?:temporizador|timer) (?:de|por|para) " + spans + namedEs,
+        "(?:pon|ponme|poner|configura|crea|programa|inicia)(?: me)? " + spans + " (?:de )?(?:temporizador|timer)" + namedEs,
+        "(?:(?:un|una|el) )?(?:temporizador|timer) (?:de|por) " + spans + namedEs,
+        "recuerdame en " + spans + "(?: (?:para |que )?(.+))?",
+        "recuerdame (.+?) en " + spans,
+        "pon(?:me)? (?:un )?aviso en " + spans + "(?: (.+))?",
     ].map { Rule($0) }
-    private static let reminds = Rule("^remind me ")
-    private static let twice = Rule("\\b(?:timer|and|then|but|\(span))\\b")
+    private static let reminds = Rule("^(?:remind me |recuerdame |pon un aviso en )")
+    private static let twice = Rule("\\b(?:timer|and|then|but|temporizador|\(span))\\b")
 
     /// "Set a ten minute timer for the pasta": how many seconds, and what for. Nothing unless every word of it is understood.
     static func clock(_ text: String) -> (seconds: Int, what: String)? {
-        let said = dashed.replace(text, " ")
+        let said = dashed.replace(plain(text), " ")
         guard let m = clocks.lazy.compactMap({ $0.full(said) }).first, let i = m.groups.indices.dropFirst().first(where: { m[$0].map { allSpans.full($0) != nil } ?? false }) else { return nil }
         guard let total = seconds(m[i]!) else { return nil }
         var what = m.groups.indices.dropFirst().filter { $0 != i }.compactMap { m[$0] }.first ?? ""
         if what.hasPrefix("about ") || what.hasPrefix("that ") { what = Rule(#"^(?:about|that) (?:the |my |an? )?"#).replace(what, "") }
+        if what.hasPrefix("que ") { what = String(what.dropFirst(4)) }
         guard (1...86400).contains(total), !twice.has(what) else { return nil }          // two of them, or something else as well: that is for the brain
+        if !what.isEmpty { what = Words.original(what, in: text) }
         return (Int(total.rounded()), what)
     }
-    /// "An hour and ten minutes", in seconds. Nothing unless all of it is such a time.
+    /// "An hour and ten minutes", "una hora y media", in seconds. Nothing unless all of it is such a time.
     static func seconds(_ text: String) -> Double? {
         let text = dashed.replace(text, " ")
         guard allSpans.full(text) != nil else { return nil }
         var total = 0.0
         for x in oneSpan.all(text) {
             var s = String(text[x.range])
-            let more = s.contains(" and a half") ? 0.5 : 0
-            s = s.replacingOccurrences(of: " and a half", with: "")
+            let more = s.contains(" and a half") || s.contains(" y media") ? 0.5 : 0
+            s = s.replacingOccurrences(of: " and a half", with: "").replacingOccurrences(of: " y media", with: "")
             guard let cut = s.lastIndex(of: " ") else { return nil }
-            var n = String(s[..<cut]); if n.hasPrefix("and ") { n.removeFirst(4) }
-            guard let many = n == "half an" ? 0.5 : n == "a" || n == "an" ? 1 : Double(n) ?? number(n).map(Double.init) else { return nil }
+            var n = String(s[..<cut])
+            if n.hasPrefix("and ") { n.removeFirst(4) }
+            if n.hasPrefix("y ") { n.removeFirst(2) }
+            guard let many = n == "half an" || n == "media" ? 0.5 : ["a", "an", "un", "una"].contains(n) ? 1 : Double(n) ?? number(n).map(Double.init) else { return nil }
             total += (many + more) * (["h": 3600, "m": 60, "s": 1][s[s.index(after: cut)]] ?? 0)
         }
         return total
     }
-    /// 90 is "1 minute 30 seconds".
-    static func lasting(_ s: Int) -> String {
-        [(s / 3600, "hour"), (s % 3600 / 60, "minute"), (s % 60, "second")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: " ")
-    }
+    /// 90 is "1 minute 30 seconds" (o "1 minuto 30 segundos" con idioma español).
+    static func lasting(_ s: Int) -> String { Strings.current.lasting(s) }
 
     // MARK: naming a thing
 
-    private static let aim = Rule(#"(?:(click|press|tap|hit|push)(?: on)?|(?:go|take me|bring me|get me|get)(?: back)?(?: over)? (?:to|on)|(?:go)|open(?: up)?|show(?: me)?|switch(?: back| over)? to|check|pull up|bring up|launch|start|select|choose) (?:(?:the|my|that|this|a) )?(.+)"#)
-    private static let point = Rule(#"(?:circle|highlight|mark|point (?:at|to)|underline|show me where|where(?:'s| is)|find me)(?: (?:the|my|that|this))? (.+?)(?: is)?"#)
-    private static let close = Rule(#"(?:quit|exit|close)(?: out of)? (?:the |my |this |that )?(.+?)(?: (?:app|window|program))?"#)
-    private static let kindWord = Rule(#" (button|link|icon|page|section|option|menu|feed|timeline|screen|tab|field|box|checkbox)$"#)
-    private static let joinedUp = Rule(#"\b(?:and|then|but)\b"#)
-    private static let unfinished: Set<String> = ["the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like"]
-    private static let files: Set<String> = ["file", "folder", "document", "picture", "photo", "image", "video", "screenshot", "recording", "pdf"]
-    static let itself: Set<String> = ["it", "this", "that", "this window", "that window", "window", "this one", "that one", "everything", "all"]
+    private static let aim = Rule(#"(?:(haz clic|hacer clic|click|clic|press|tap|hit|push|presiona|presionar|pulsa|pulsar|toca|tocar|pincha)(?: on| en)?|(?:go|take me|bring me|get me|get)(?: back)?(?: over)? (?:to|on)|(?:go)|open(?: up)?|show(?: me)?|switch(?: back| over)? to|check|pull up|bring up|launch|start|select|choose|abrir|abre|lanzar|lanza|iniciar|inicia|mostrar|muestra(?:me)?|ensename|ensenarme|ensenar|ve a|ir a|ve|vamos a|anda a|llevame a|llevarme a|cambia a|cambiar a|navega a) (?:(?:the|my|that|this|a|el|la|los|las|un|una|mi|mis|tu|tus|ese|esa|este|esta) )?(.+)"#)
+    private static let point = Rule(#"(?:(?:circle|highlight|mark|point (?:at|to)|underline|show me where|where(?:'s| is)|find me)|(?:marca|resalta|subraya|senal[ae]|indica)|donde esta|muestra donde|ensename donde)(?: (?:the|my|that|this|el|la))? (.+?)(?: is)?"#)
+    private static let close = Rule(#"(?:quit|exit|close|cierra(?:r)?|salir de|sal de)(?: out of)? (?:the |my |this |that |el |la |este |esta |los |las )?(.+?)(?: (?:app|window|program|aplicacion|ventana|programa))?"#)
+    private static let kindWord = Rule(#" (button|link|icon|page|section|option|menu|feed|timeline|screen|tab|field|box|checkbox|boton|enlace|icono|seccion|opcion|pantalla|pestana|campo|caja|casilla)$"#)
+    private static let leadingKind = Rule(#"^(?:(?:the|el|la) )?(?:button|boton|link|enlace|option|opcion) "#)
+    private static let joinedUp = Rule(#"\b(?:and|then|but|y luego|pero)\b"#)
+    private static let unfinished: Set<String> = ["the", "a", "an", "my", "to", "on", "of", "in", "for", "at", "with", "this", "that", "new", "um", "uh", "like", "la", "el", "los", "las", "un", "una", "de", "del", "al", "en", "con", "sin", "para", "por", "mi", "tu", "que", "y"]
+    private static let files: Set<String> = ["file", "folder", "document", "picture", "photo", "image", "video", "screenshot", "recording", "pdf", "archivo", "carpeta", "documento", "imagen", "foto"]
+    static let itself: Set<String> = ["it", "this", "that", "this window", "that window", "window", "this one", "that one", "everything", "all", "esto", "eso", "esta ventana", "esa ventana"]
 
     private static let same: [Set<String>] = [["home", "homepage", "home page"], ["messages", "dms", "direct messages", "my dms", "chat", "inbox"], ["notifications", "notifs", "alerts"],
-                                              ["settings", "preferences"], ["profile", "account", "my profile"], ["explore", "search and explore"], ["subs", "subscriptions"], ["trash", "bin"]]
-    private static let noise: Set<String> = ["unread", "new", "items", "item"]
+                                              ["settings", "preferences"], ["profile", "account", "my profile"], ["explore", "search and explore"], ["subs", "subscriptions"], ["trash", "bin"],
+                                              ["inicio", "pagina de inicio"], ["mensajes", "bandeja de entrada"], ["notificaciones", "avisos"], ["ajustes", "configuracion"], ["papelera"]]
+    private static let noise: Set<String> = ["unread", "new", "items", "item", "sin", "leer", "nuevos"]
     private static let count = Rule(#"\d+[kmb]?"#)
-    private static let unread = Rule(#"\(\s*\d[\d,.]*[kmb+]*(?:\s+(?:unread|new|notifications?|messages?|items?|mentions?|updates?|requests?|alerts?))*\s*\)"#, .caseInsensitive)
+    private static let unread = Rule(#"\(\s*\d[\d,.]*[kmb+]*(?:\s+(?:unread|new|notifications?|messages?|items?|mentions?|updates?|requests?|alerts?|no leidos?|sin leer|nuevos?|notificaciones|mensajes?))*\s*\)"#, .caseInsensitive)
 
     /// "Notifications (3 unread)" is the Notifications button. "new" on its own is a name.
     static func label(_ row: Row) -> String {
@@ -234,16 +289,21 @@ public enum Reflexes {
     ].mapValues { "https://" + $0 }
 
     private static let whereTo = engines.keys.sorted { $0.count > $1.count }.joined(separator: "|")
-    private static let inBox = "(?: (?:in|on|with|using) (?:the |this |that )?search (?:box|bar|field))?", boxed = Rule(#"\bsearch (?:box|bar|field)\b"#)
-    private static let trails = Rule(#"(?:\.\.+|…)\W*$|\b(?:for|some|a|an|the|to|and|or|like|uh|um|uhm)\W*$"#, .caseInsensitive)
-    private static let hunt = Rule("(?:search|look)(?: up)?(?: (?:on )?(\(whereTo)))?\(inBox) for (.+?)\(inBox)(?: on (\(whereTo)))?|search(?: up)? (?!for\\b)(.+?)\(inBox)(?: on (\(whereTo)))?|look up (.+?) on (\(whereTo))|(google) (.+)")
+    private static let inBox = "(?: (?:in|on|with|using) (?:the |this |that )?search (?:box|bar|field))?", boxed = Rule(#"\bsearch (?:box|bar|field)\b|caja de busqueda|barra de busqueda|campo de busqueda"#)
+    private static let inBoxEs = "(?: (?:en|con) (?:la |esta )?(?:caja|barra|campo) de busqueda)?"
+    private static let trails = Rule(#"(?:\.\.+|…)\W*$|\b(?:for|some|a|an|the|to|and|or|like|uh|um|uhm|en|por|para|de|con)\W*$"#, .caseInsensitive)
+    // Grupos 1-9 originales en inglés; español usa 10-13 (sitio/qué) y 14-15 (qué):
+    // 10 sitio, 11 qué | 12 qué, 13 sitio | 14 qué | 15 qué
+    private static let hunt = Rule("(?:search|look)(?: up)?(?: (?:on )?(\(whereTo)))?\(inBox) for (.+?)\(inBox)(?: on (\(whereTo)))?|search(?: up)? (?!for\\b)(.+?)\(inBox)(?: on (\(whereTo)))?|look up (.+?) on (\(whereTo))|(google) (.+)|buscar? (?:en |on )?(\(whereTo)) (?:por |para )?(.+?)\(inBoxEs)|buscar? (.+?) en (\(whereTo))(?:\(inBoxEs))?|buscar? (?:en )?(.+?)\(inBoxEs)|googlea(?:r)? (.+)")
     private static let odd = Rule(#"[+#@$%&/\\*=<>]"#)           // "C++" does not survive being cut to plain words
-    private static let question = Rule(#"^(?:what|who|how|why|where|when|which|is|are|do|does|did|can|could|will|would|should|tell|read)\b"#)
-    private static let spelledOut = Rule(#"^\W*(?:(?:hey|terp|can you|could you|please|just|now|ok|okay)[ ,]+)*(?:open|go to|take me to|bring up|pull up)(?: up)? ((?:[a-z0-9-]+(?:\.| dot ))+(?:com|org|net|io|ai|gg|dev|app|fun|tv|xyz|co|so|us|uk|edu|gov))(?: (?:for me|please))*\W*$"#, .caseInsensitive)
+    private static let question = Rule(#"^(?:what|who|how|why|where|when|which|is|are|do|does|did|can|could|will|would|should|tell|read|que|quien|quienes|como|por que|donde|cuando|cual|cuales|cuanto|dime|explica|lee)\b"#)
+    private static let spelledOut = Rule(#"^\W*(?:(?:hey|terp|can you|could you|please|just|now|ok|okay|oye|por favor|puedes)[ ,]+)*(?:open|go to|take me to|bring up|pull up|abre|abrir|ve a|ir a|entra a)(?: up)? ((?:[a-z0-9-]+(?:\.| dot | punto ))+(?:com|org|net|io|ai|gg|dev|app|fun|tv|xyz|co|so|us|uk|edu|gov|cl))(?: (?:for me|please|por favor))*\W*$"#, .caseInsensitive)
 
-    /// "Go to tradingview dot com": the address itself, or nothing.
+    /// "Go to tradingview dot com", "abre sitio punto cl": la dirección, o nada.
     static func spelled(_ text: String) -> String? {
-        spelledOut.find(text.trimmingCharacters(in: .whitespaces))?[1].map { "https://" + $0.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive).lowercased() + "/" }
+        spelledOut.find(text.trimmingCharacters(in: .whitespaces))?[1].map {
+            "https://" + $0.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive).replacingOccurrences(of: " punto ", with: ".", options: .caseInsensitive).lowercased() + "/"
+        }
     }
 
     static func query(_ s: String) -> String {
@@ -252,7 +312,7 @@ public enum Reflexes {
     }
 
     private static func searchBox(_ rows: [Row]) -> Row? {
-        let hits = rows.filter { $0.kind == .field && $0.enabled && Rule(#"^\W*search\b"#, .caseInsensitive).has($0.label.isEmpty ? $0.hint : $0.label) && !Rule(#"\b(?:message|chat|reply|comment|ask|post)\b"#, .caseInsensitive).has($0.label + " " + $0.hint) }
+        let hits = rows.filter { $0.kind == .field && $0.enabled && Rule(#"^\W*(?:search|buscar)\b"#, .caseInsensitive).has($0.label.isEmpty ? $0.hint : $0.label) && !Rule(#"\b(?:message|chat|reply|comment|ask|post|mensaje|respuesta|comentario|pregunta|publicacion)\b"#, .caseInsensitive).has($0.label + " " + $0.hint) }
         return hits.count == 1 ? hits[0] : nil
     }
 
@@ -313,22 +373,22 @@ public enum Reflexes {
 
     // MARK: things to keep
 
-    private static let note = Rule(#"^(?:(?:hey|ok|okay|please|terp|and|also),? )*(?:remember|keep in mind|don['’]t forget|make a note)(?: that|:|,)? (?!to\b|me\b|when\b|how\b|what\b|where\b|who\b|the time\b)(.+?)[.!]*$"#, .caseInsensitive)
-    private static let phrase = Rule(#"^(?:(?:hey|ok|okay|please|terp|and|also),? )*(?:when|whenever|every time|if) i say ["“'‘]?([^,"”“:]{2,40}?)["”'’]?[,:]["”]? *(?:then |please |you should |i want you to |do this:? )*(.+?)[.!]*$"#, .caseInsensitive)
-    private static let between = Rule(#"[,;]? (?:and then|then|and) (?=VERB\b)|[,;] *(?=VERB\b)"#.replacingOccurrences(of: "VERB", with: #"(?:open|go|close|click|press|play|pause|search|scroll|switch|set|turn|mute|unmute|show|start|stop|quit|tell|read|write|type|find|take|lock|make|put|check|bring|minimi[sz]e|maximi[sz]e|enable|disable|launch|resume|refresh|give|remind)"#), .caseInsensitive)
+    private static let note = Rule(#"^(?:(?:hey|ok|okay|please|terp|and|also|oye|por favor|vale),? )*(?:remember|keep in mind|don['’]t forget|make a note|recuerda|ten en cuenta|no olvides|apunta)(?: that|:|,| que)? (?!to\b|me\b|when\b|how\b|what\b|where\b|who\b|the time\b|llamar\b|ir\b)(.+?)[.!]*$"#, .caseInsensitive)
+    private static let phrase = Rule(#"^(?:(?:hey|ok|okay|please|terp|and|also|oye|por favor|vale),? )*(?:(?:when|whenever|every time|if) i say|cu[aá]ndo (?:diga|digo)|cada vez que (?:diga|digo)) ["“'‘]?([^,"”“:]{2,40}?)["”'’]?[,:]["”]? *(?:then |please |you should |i want you to |do this:? |entonces |por favor |haz esto:? )*(.+?)[.!]*$"#, .caseInsensitive)
+    private static let between = Rule(#"[,;]? (?:and then|then|and|y luego|luego|y despues|despues) (?=VERB\b)|[,;] *(?:y )?(?=VERB\b)"#.replacingOccurrences(of: "VERB", with: #"(?:open|go|close|click|press|play|pause|search|scroll|switch|set|turn|mute|unmute|show|start|stop|quit|tell|read|write|type|find|take|lock|make|put|check|bring|minimi[sz]e|maximi[sz]e|enable|disable|launch|resume|refresh|give|remind|abre|abrir|ve|ir|cierra|cerrar|presiona|pulsa|reproduce|pausa|busca|baja|sube|desplaza|cambia|pon|enciende|apaga|activa|desactiva|silencia|dime|escribe|escribir|bloquea|inicia)"#), .caseInsensitive)
 
     // What Terp stays out of. "Never" is meant for good; "don't look at the price" may only be about now, so that counts for an app or a site.
-    private static let lead = #"(?:(?:please|hey|ok|okay|and|also|terp),? )*"#, tail = #"(?:,? (?:again|any ?more|ever|please|from now on|thanks|thank you))*[.!]*"#
-    private static let shut = Rule(lead + #"(?:(never(?: ever)?|(?:don['’]?t|do not) ever) look (?:at|into|inside)|(?:don['’]?t|do not|stop) look(?:ing)? (?:at|into|inside)|(?:stay|keep) out of) (.+?)("# + tail + ")", .caseInsensitive)
-    private static let kept1 = Rule(lead + #"(?:(this (?:window|app|site|website|page|tab)) is private|keep (this (?:window|app|site|website|page|tab)) private)"# + tail, .caseInsensitive)
-    private static let reopen = Rule(lead + #"(?:you (?:can|may)|you['’]re allowed to|you are allowed to|it['’]?s (?:ok|okay|fine) to) look (?:at|into|inside) (.+?),? again[.!]*|"# + lead + #"(.+?) (?:is not|isn['’]?t) private(?: any ?more)?[.!]*"#, .caseInsensitive)
-    private static let shutList = Rule(#"what(?:'s| is| do you keep) private|what (?:do you stay out of|don't you look at|do you not look at|are you not looking at|are you not allowed to look at)"#)
-    private static let noName: Set<String> = ["me", "him", "her", "them", "us", "you", "screen", "display", "everything", "anything", "all", "way", "up", "down", "trouble", "touch", "sight", "reach", "mind", "window", "app", "site", "page"]
+    private static let lead = #"(?:(?:please|hey|ok|okay|and|also|terp|por favor|oye|vale),? )*"#, tail = #"(?:,? (?:again|any ?more|ever|please|from now on|thanks|thank you|otra vez|nunca mas|por favor|gracias))*[.!]*"#
+    private static let shut = Rule(lead + #"(?:(never(?: ever)?|(?:don['’]?t|do not) ever) look (?:at|into|inside)|(?:don['’]?t|do not|stop) look(?:ing)? (?:at|into|inside)|(?:stay|keep) out of|nunca (?:mires|veas|mirar|ver)|(?:no (?:mires|veas|mirar|ver)|deja de mirar)) (.+?)("# + tail + ")", .caseInsensitive)
+    private static let kept1 = Rule(lead + #"(?:(this (?:window|app|site|website|page|tab)) is private|keep (this (?:window|app|site|website|page|tab)) private|(esta (?:ventana|app|aplicacion|pagina|pestana)|este (?:sitio|sitio web|pagina)) (?:es )?privad[oa])"# + tail, .caseInsensitive)
+    private static let reopen = Rule(lead + #"(?:you (?:can|may)|you['’]re allowed to|you are allowed to|it['’]?s (?:ok|okay|fine) to) look (?:at|into|inside) (.+?),? again[.!]*|(.+?) (?:is not|isn['’]?t) private(?: any ?more)?[.!]*|(?:ya puedes|puedes) (?:mirar|ver) (.+?) (?:otra vez|de nuevo)|(.+?) ya no es privad[oa][.!]*"#, .caseInsensitive)
+    private static let shutList = Rule(#"what(?:'s| is| do you keep) private|what (?:do you stay out of|don't you look at|do you not look at|are you not looking at|are you not allowed to look at)|que es privado|que hay privado|cual es privado|que cosas son privadas"#)
+    private static let noName: Set<String> = ["me", "him", "her", "them", "us", "you", "screen", "display", "everything", "anything", "all", "way", "up", "down", "trouble", "touch", "sight", "reach", "mind", "window", "app", "site", "page", "pantalla", "todo", "nada", "mundo", "camino", "sitio"]
     private static func thing(_ t: String) -> String? {
-        var n = Rule(#"^(?:the |my |our )|(?: (?:app|website|site|web site|page|window|windows))$"#, .caseInsensitive).replace(t.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”")), "").trimmingCharacters(in: .whitespaces)
-        n = Rule(#" dot (?=[a-z]{2,}$)"#, .caseInsensitive).replace(n, ".")
+        var n = Rule(#"^(?:the |my |our |el |la |los |las |mi |mis )|(?: (?:app|website|site|web site|page|window|windows|aplicacion|sitio|pagina|ventana))$"#, .caseInsensitive).replace(t.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”")), "").trimmingCharacters(in: .whitespaces)
+        n = Rule(#" (?:dot|punto) (?=[a-z]{2,}$)"#, .caseInsensitive).replace(n, ".")
         let w = Words.clean(n)
-        if ["this", "that", "it", "here"].contains(w.first ?? ""), w.count < 3 { return Words.clean(t).contains("app") ? "this app" : "this" }
+        if ["this", "that", "it", "here", "esta", "este", "esto", "esa", "ese", "eso"].contains(w.first ?? ""), w.count < 3 { return Words.clean(t).contains("app") ? "this app" : "this" }
         return w.isEmpty || w.count > 5 || w.joined().count < 3 || w.count == 1 && noName.contains(w[0]) ? nil : n
     }
     private static func privacy(_ t: String) -> Step? {
@@ -336,9 +396,9 @@ public enum Reflexes {
         guard !t.contains("?") else { return nil }
         if let m = kept1.full(t), let n = m.first.flatMap(thing) { return Step(["do": "private", "name": n, "sure": true]) }
         // "My account is not private" is only a remark, unless that name is on the list.
-        if let m = reopen.full(t), let n = m.first.flatMap(thing) { return Step(["do": "private", "name": n, "off": true, "sure": m[1] != nil && !n.hasPrefix("this")]) }
+        if let m = reopen.full(t), let n = m.first.flatMap(thing) { return Step(["do": "private", "name": n, "off": true, "sure": (m[1] != nil || m[3] != nil || m[4] != nil) && !n.hasPrefix("this")]) }
         guard let m = shut.full(t), let n = m[2].flatMap(thing) else { return nil }
-        let sure = m[1] != nil || n.hasPrefix("this") || Shut.isSite(n) || Rule(#"\b(?:again|any ?more|ever|from now on)\b"#, .caseInsensitive).has(m[3] ?? "") || Rule(#" (?:app|website|site)$"#, .caseInsensitive).has(m[2] ?? "")
+        let sure = m[1] != nil || Rule(#"\bnunca (?:mires|veas|mirar|ver)\b"#, .caseInsensitive).has(t) || n.hasPrefix("this") || Shut.isSite(n) || Rule(#"\b(?:again|any ?more|ever|from now on|nunca mas|otra vez)\b"#, .caseInsensitive).has(m[3] ?? "") || Rule(#" (?:app|website|site|aplicacion|sitio)$"#, .caseInsensitive).has(m[2] ?? "")
         return Step(["do": "private", "name": n, "sure": sure])
     }
     /// "Remember that ..." and "when I say ..., do ...": both have a fixed shape, so they need no model. Only for finished sentences.
@@ -380,7 +440,7 @@ public enum Reflexes {
         let quotes = quoted.all(text)
         if quotes.count == 1, let q = quotes[0][1], let m = hunt.full(plain(quoted.replace(text, " \(stand) "))), m.groups.contains(stand) { return hunting(m, text, screen, look, exactly: q) }
         if let m = hunt.full(said) { return hunting(m, text, screen, look) }
-        if let (seconds, what) = clock(said) { return .step(["do": "timer", "seconds": String(seconds), "for": what]) }
+        if let (seconds, what) = clock(text) { return .step(["do": "timer", "seconds": String(seconds), "for": what]) }
         if screen != nil, rolls(said) { return .roll(Rule(#"\bup\b"#).has(said) ? "up" : "down", said.contains("slow")) }
         if w.count > 9 || joinedUp.has(said) { return nil }
         if paces.full(said) != nil { return rolling ? .pace(!said.contains("slow")) : nil }
@@ -397,25 +457,26 @@ public enum Reflexes {
         }
         if let m = close.full(said), let name = m[1], !itself.contains(name) {
             if let d = desktop, d.isRunning(name) {
-                if !said.hasSuffix(" window") { return .quit(name) }
+                if !said.hasSuffix(" window"), !said.hasSuffix(" ventana") { return .quit(name) }
                 return screen.map { Words.joined($0.app) == name } == true ? pc("close") : nil          // one window, not the whole app
             }
             if said.hasPrefix("close "), let r = named(said, look()) { return .click(r) }
+            if said.hasPrefix("cierra") || said.hasPrefix("cerrar"), let r = named(name, look()) ?? named(said, look()) { return .click(r) }
             return screen.flatMap { menuMatch(said, $0) }
         }
         guard let m = aim.full(said) else {             // just "notifications", or "no, the home button", or a menu command by its name
-            let alone = kindWord.replace(Rule(#"^(?:the|my) "#).replace(said, ""), "")
+            let alone = kindWord.replace(Rule(#"^(?:the|my|el|la|los|las) "#).replace(said, ""), "")
             if alone.split(separator: " ").count <= 3, let r = named(alone, look()) { return .click(r) }
             return screen.flatMap { menuMatch(said, $0) }
         }
-        let press = m[1] != nil, want = m[2] ?? "", bare = kindWord.replace(want, "")
+        let press = m[1] != nil, want = m[2] ?? "", bare = leadingKind.replace(kindWord.replace(want, ""), "")
         if itself.contains(want) { return nil }
         // "Open that file" means one of the user's, not the File menu. "Click file" does mean the menu.
         let theirs = !press && files.contains(want)
         if theirs, Rule(#"\b(?:the|my|that|this|a) \w+$"#).has(said) { return nil }
         if !press {
-            let name = Rule(#" (?:app|website|site|tab)$"#).replace(want, "")
-            if let s = screen, homes[name] != nil || want.hasSuffix(" tab"), s.isBrowser, case _ = look(), let t = tab(name, s.tabs) { return .click(t) }
+            let name = Rule(#" (?:app|website|site|tab|aplicacion|sitio|pestana)$"#).replace(want, "")
+            if let s = screen, homes[name] != nil || want.hasSuffix(" tab") || want.hasSuffix(" pestana"), s.isBrowser, case _ = look(), let t = tab(name, s.tabs) { return .click(t) }
             let local = same.contains { $0.contains(name) }
             if let d = desktop, !local, d.has(name) { return .app(name) }
             if !local, let url = homes[name] { return .go(url, name) }
@@ -447,12 +508,12 @@ public enum Reflexes {
         return hits.count == 1 ? .menu(hits[0]) : nil
     }
 
-    private static let stand = "quotedwords", entered = Rule(" and (?:hit|press) (?:enter|return)$")
+    private static let stand = "quotedwords", entered = Rule(" and (?:hit|press) (?:enter|return)$| y (?:pulsa|presiona|haz) (?:enter|intro|retorno)$")
     /// `exactly`: these words stood in quotation marks, so they are taken as they are.
     private static func hunting(_ m: Rule.Match, _ text: String, _ screen: Screen?, _ look: () -> [Row], exactly: String? = nil) -> Reflex? {
         if parts(text).count > 1 || exactly == nil && (odd.has(text) || trails.has(text)) { return nil }          // "search for some...": the rest is still to come
-        guard let what = exactly ?? [m[2], m[4], m[6], m[9]].compactMap({ $0 }).first.map({ hums.replace(Words.original(entered.replace($0, ""), in: text), "").trimmingCharacters(in: .whitespaces) }), !what.isEmpty else { return nil }
-        let site = [m[1], m[3], m[5], m[7], m[8]].compactMap { $0 }.first
+        guard let what = exactly ?? [m[2], m[4], m[6], m[9], m[11], m[12], m[14], m[15]].compactMap({ $0 }).first.map({ hums.replace(Words.original(entered.replace($0, ""), in: text), "").trimmingCharacters(in: .whitespaces) }), !what.isEmpty else { return nil }
+        let site = [m[1], m[3], m[5], m[7], m[8], m[10], m[13]].compactMap { $0 }.first
         if exactly == nil, question.has(Words.joined(what)) || what.split(separator: " ").count > 12 || itself.contains(Words.joined(what)) { return nil }      // an answer is wanted, not results
         let rows = screen == nil ? [] : look()               // first, or the address is the one of the tab before
         let host = screen.flatMap { URL(string: $0.url)?.host } ?? ""
