@@ -53,6 +53,9 @@ OPCIONES:
   --speech-timeout N   Máximo de segundos esperando descarga de voz (por defecto: 240).
   --dmg [RUTA]         Crea también un DMG de cliente (app + enlace a /Applications + LEEME-Instalar.txt).
                        Por defecto en <mac/build>/TerpPilot-es.dmg.
+  --from-release OR/REPO   Instala el DMG precompilado del último Release de GitHub (sin Xcode, sin
+                           compilar). También acepta una URL directa terminada en .dmg o file://.
+                           Ideal para: curl -fsSL <raw>/mac/install.sh | zsh -s -- --from-release DUENO/REPO
   --launch             Abre TerpPilot.app al terminar. Por defecto no la abre (no toca UI ni micrófono).
   --help, -h           Muestra esta ayuda.
 
@@ -80,6 +83,7 @@ SPEECH_TIMEOUT=240
 DMG=0
 DMG_PATH=""
 LAUNCH=0
+FROM_RELEASE=""
 UNINSTALL=0
 PURGE_DATA=0
 
@@ -97,6 +101,7 @@ while (( $# > 0 )); do
       DMG=1
       if (( $# >= 2 )) && [[ "$2" != -* ]]; then DMG_PATH="$2"; shift 2; else shift; fi ;;
     --launch)         LAUNCH=1; shift ;;
+    --from-release)   (( $# >= 2 )) || die "--from-release necesita DUENO/REPO o una URL .dmg"; FROM_RELEASE="$2"; shift 2 ;;
     --uninstall)      UNINSTALL=1; shift ;;
     --purge-data)     PURGE_DATA=1; shift ;;
     -h|--help)        usage; exit 0 ;;
@@ -120,6 +125,86 @@ if [[ -z "$PREFIX" ]]; then
   if [[ -w /Applications ]]; then PREFIX="/Applications"; else PREFIX="$HOME/Applications"; fi
 fi
 APP_DEST="$PREFIX/TerpPilot.app"
+
+# ── Funciones compartidas de instalación atómica y configuración inicial ────────
+seed_locale_once() {
+  local settings_json="$DATA_DIR/settings.json"
+  if [[ ! -e "$settings_json" ]]; then
+    mkdir -p "$DATA_DIR"
+    chmod 700 "$DATA_DIR" 2>/dev/null || true
+    printf '{\n  "locale" : "%s"\n}\n' "$LOCALE" > "$settings_json"
+    chmod 600 "$settings_json"
+    ok "Idioma inicial pre-configurado en $LOCALE ($settings_json)"
+  else
+    info "Ya existía $settings_json: se conservaron tus ajustes previos sin tocarlos."
+  fi
+}
+
+install_app_to_prefix() {
+  local built_app="$1"
+  [[ -x "$built_app/Contents/MacOS/TerpPilot" ]] || die "El .app está incompleto (falta binario principal)."
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$built_app/Contents/Info.plist" 2>/dev/null | grep -qx "com.onlyterp.TerpPilot" || die "Bundle identifier inesperado (no es com.onlyterp.TerpPilot)."
+  codesign --verify --strict "$built_app" || die "La firma del .app no pasó codesign --verify --strict."
+  mkdir -p "$PREFIX"
+  if [[ -e "$APP_DEST" ]]; then
+    local old_bid
+    old_bid="$(defaults read "$APP_DEST/Contents/Info" CFBundleIdentifier 2>/dev/null || true)"
+    [[ "$old_bid" == "com.onlyterp.TerpPilot" ]] || die "$APP_DEST ya existe y es otra aplicación ($old_bid). Nada fue reemplazado."
+  fi
+  local new_app="$PREFIX/.TerpPilot.new.app" old_app="$PREFIX/.TerpPilot.old.app"
+  if [[ -e "$old_app" && ! -e "$APP_DEST" ]]; then mv "$old_app" "$APP_DEST"; fi
+  rm -rf "$new_app" "$old_app"
+  ditto "$built_app" "$new_app"
+  codesign --verify --strict "$new_app" || { rm -rf "$new_app"; die "La copia a instalar no pasó codesign --verify --strict."; }
+  if [[ -e "$APP_DEST" ]]; then mv "$APP_DEST" "$old_app"; fi
+  if ! mv "$new_app" "$APP_DEST"; then
+    [[ -e "$old_app" ]] && mv "$old_app" "$APP_DEST"
+    die "No se pudo colocar $APP_DEST (revisado permiso de $PREFIX)."
+  fi
+  rm -rf "$old_app"
+  codesign --verify --strict "$APP_DEST" || die "La app instalada no pasó verificación de firma."
+  ok "Instalado y verificado en $APP_DEST"
+}
+
+install_release_dmg() {
+  local spec="$1" url
+  if [[ "$spec" == *"://"* ]]; then url="$spec"; else url="https://github.com/$spec/releases/latest/download/TerpPilot-es.dmg"; fi
+  step "Descargando DMG precompilado desde $url"
+  local dmg_tmp="$WORK_DIR/dl/TerpPilot-es.dmg" mnt="$WORK_DIR/mnt"
+  mkdir -p "$WORK_DIR/dl" "$mnt"
+  curl -fsSL --retry 3 --connect-timeout 20 -o "$dmg_tmp" "$url" || die "No se pudo descargar el DMG de $url (¿existe ya un Release publicado?)"
+  info "Montando DMG en solo lectura..."
+  hdiutil attach -nobrowse -readonly "$dmg_tmp" -mountpoint "$mnt" >"$WORK_DIR/hdiutil.log" 2>&1 || { cat "$WORK_DIR/hdiutil.log"; die "No se pudo montar el DMG."; }
+  local detach_trap="hdiutil detach '$mnt' >/dev/null 2>&1 || diskutil eject '$mnt' >/dev/null 2>&1 || true"
+  if [[ ! -d "$mnt/TerpPilot.app" ]]; then
+    eval "$detach_trap"
+    die "El DMG no contiene TerpPilot.app en la raíz."
+  fi
+  # Copiar a disco temporal antes de desmontar para no trabajar con el volumen montado
+  local local_app="$WORK_DIR/staged-release/TerpPilot.app"
+  mkdir -p "$WORK_DIR/staged-release"
+  ditto "$mnt/TerpPilot.app" "$local_app"
+  eval "$detach_trap"
+  print -r -- "${C_BOLD}TerpPilot for Mac — Instalador CLI desde Release (sin compilar)${C_RESET}"
+  install_app_to_prefix "$local_app"
+  seed_locale_once
+  print; print -r -- "${C_BOLD}${C_GREEN}Instalación completada desde Release.${C_RESET}"
+  print -r -- "  App instalada : $APP_DEST"
+  print -r -- "  Abrir ahora   : open \"$APP_DEST\""
+  print -r -- "  Idioma        : es-CL / es-ES / en-US (Ajustes → Idioma). Atajo: ⌃⌥L"
+  print -r -- "  Nota macOS    : al ser la primera vez que macOS la ejecuta, revisa Ajustes > Privacidad y seguridad"
+  print -r -- "                  para aceptar Accesibilidad y Micrófono cuando TerpPilot te lo pida."
+  if (( LAUNCH )); then open "$APP_DEST"; ok "Lanzado $APP_DEST"; fi
+  exit 0
+}
+
+# ── Instalación directa desde Release precompilado ─────────────────────────────
+if [[ -n "$FROM_RELEASE" ]]; then
+  WORK_DIR_RELEASE="$(mktemp -d /tmp/terp-rel-install.XXXXXX)"
+  WORK_DIR="$WORK_DIR_RELEASE"
+  trap 'if [[ -n "${WORK_DIR:-}" && -d "$WORK_DIR" ]]; then rm -rf "$WORK_DIR"; fi' EXIT INT TERM
+  install_release_dmg "$FROM_RELEASE"
+fi
 
 # ── Desinstalación ─────────────────────────────────────────────────────────────
 if (( UNINSTALL )); then
@@ -147,7 +232,7 @@ WORK_DIR="$(mktemp -d /tmp/terp-install-cli.XXXXXX)"
 cleanup() {
   if [[ -n "${WORK_DIR:-}" && -d "$WORK_DIR" ]]; then rm -rf "$WORK_DIR"; fi
 }
-trap cleanup EXIT INT TERM
+trap 'cleanup; rm -rf "$PREFIX/.TerpPilot.new.app" "$PREFIX/.TerpPilot.old.app" 2>/dev/null || true' EXIT INT TERM
 
 print -r -- "${C_BOLD}TerpPilot for Mac — Instalador CLI (fork español)${C_RESET}"
 info "macOS $(sw_vers -productVersion) · $(uname -m) · destino: $APP_DEST"
@@ -291,28 +376,7 @@ ok "TerpPilot.app compilado y firma verificada"
 
 # 4) Instalación atómica (misma estrategia segura que build.sh --install) ─────────
 step "[5/7] Instalando en $APP_DEST"
-mkdir -p "$PREFIX"
-if [[ -e "$APP_DEST" ]]; then
-  old_bid="$(defaults read "$APP_DEST/Contents/Info" CFBundleIdentifier 2>/dev/null || true)"
-  [[ "$old_bid" == "com.onlyterp.TerpPilot" ]] || die "$APP_DEST ya existe y es otra aplicación ($old_bid). Nada fue reemplazado."
-fi
-NEW_APP="$PREFIX/.TerpPilot.new.app"
-OLD_APP="$PREFIX/.TerpPilot.old.app"
-cleanup_install_dots() { rm -rf "$NEW_APP" "$OLD_APP" 2>/dev/null || true; }
-trap 'cleanup; cleanup_install_dots' EXIT INT TERM
-if [[ -e "$OLD_APP" && ! -e "$APP_DEST" ]]; then mv "$OLD_APP" "$APP_DEST"; fi   # recuperación si un intento previo quedó a medias
-rm -rf "$NEW_APP" "$OLD_APP"
-ditto "$BUILT_APP" "$NEW_APP"
-codesign --verify --strict "$NEW_APP" || { rm -rf "$NEW_APP"; die "La copia a instalar no pasó codesign --verify --strict."; }
-if [[ -e "$APP_DEST" ]]; then mv "$APP_DEST" "$OLD_APP"; fi
-if ! mv "$NEW_APP" "$APP_DEST"; then
-  [[ -e "$OLD_APP" ]] && mv "$OLD_APP" "$APP_DEST"
-  die "No se pudo colocar $APP_DEST (revisado permiso de $PREFIX)."
-fi
-rm -rf "$OLD_APP"
-codesign --verify --strict "$APP_DEST" || die "La app instalada no pasó verificación de firma."
-# App compilada localmente no trae cuarentena de descarga; no tocamos atributos de seguridad de macOS.
-ok "Instalado y verificado en $APP_DEST"
+install_app_to_prefix "$BUILT_APP"
 
 # 5) Modelo de voz on-device en español (sin micrófono) ──────────────────────────
 step "[6/7] Modelo de voz on-device en español y voces TTS"
@@ -386,15 +450,7 @@ fi
 
 # 6) Idioma inicial persistente (solo primera vez) ───────────────────────────────
 SETTINGS_JSON="$DATA_DIR/settings.json"
-if [[ ! -e "$SETTINGS_JSON" ]]; then
-  mkdir -p "$DATA_DIR"
-  chmod 700 "$DATA_DIR" 2>/dev/null || true
-  printf '{\n  "locale" : "%s"\n}\n' "$LOCALE" > "$SETTINGS_JSON"
-  chmod 600 "$SETTINGS_JSON"
-  ok "Idioma inicial pre-configurado en $LOCALE ($SETTINGS_JSON)"
-else
-  info "Ya existía $SETTINGS_JSON: se conservaron tus ajustes previos sin tocarlos."
-fi
+seed_locale_once
 
 # 7) DMG de cliente opcional y arranque ──────────────────────────────────────────
 if (( DMG )); then
